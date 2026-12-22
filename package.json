@@ -1,0 +1,31 @@
+{
+  "name": "ids2xingma",
+  "version": "0.1.0",
+  "description": "Derive Chinese character shape codes (形碼: Cangjie 5, Wubi 86, Four-Corner, Ashide, Five-Stroke) from Ideographic Description Sequences (IDS) or Han characters.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./methods": {
+      "types": "./src/methods.ts",
+      "default": "./src/methods.ts"
+    }
+  },
+  "bin": {
+    "ids2xingma": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test ./src",
+    "cli": "bun ./src/cli.ts"
+  },
+  "dependencies": {
+    "ids-input": "github:mkpoli/ids-input#2db80c1cbf16c7f724dcab77f26ae07dc6e669a3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^6.0.3"
+  }
+}
