@@ -558,3 +558,25 @@ export function resolveShapeCodes(idsList: readonly string[], overrides: readonl
   }
   return out
 }
+
+/** Resolve search-index codes: manual overrides replace derived codes per method, while non-overridden methods index up to `maxPerMethod` plausible candidates. */
+export function resolveShapeCodeIndex(idsList: readonly string[], overrides: readonly DerivedShapeCode[] = [], maxPerMethod = 2): DerivedShapeCode[] {
+  const overriddenMethods = new Set(overrides.map(item => item.method))
+  const seen = new Set<string>()
+  const out: DerivedShapeCode[] = []
+  const push = (method: ShapeMethod, code: string) => {
+    const key = `${method}\t${code}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ method, code })
+  }
+  for (const item of overrides) push(item.method, item.code)
+  for (const ids of idsList) {
+    const candidates = deriveShapeCodeCandidates(ids, maxPerMethod)
+    for (const method of SHAPE_METHODS) {
+      if (overriddenMethods.has(method)) continue
+      for (const code of candidates[method]) push(method, code)
+    }
+  }
+  return out
+}
