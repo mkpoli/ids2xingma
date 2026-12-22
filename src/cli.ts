@@ -3,7 +3,7 @@ import { deriveShapeCodes, SHAPE_METHODS } from './index'
 
 const args = process.argv.slice(2)
 if (!args.length || args.includes('-h') || args.includes('--help')) {
-  console.log('Usage: ids2xingma <ids-or-char> [...] [--json]')
+  console.log('Usage: ids2xingma <ids> [...] [--json]')
   console.log(`Methods: ${SHAPE_METHODS.join(', ')}`)
   process.exit(0)
 }
