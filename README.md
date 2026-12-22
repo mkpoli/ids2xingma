@@ -4,20 +4,20 @@ Derive Chinese character shape codes (形碼) from Ideographic Description Seque
 
 ## Accuracy
 
-Strict 20% held-out CHISE IDS benchmark: **19,634 test characters**, 78,452 training characters, and 83 additional same-IDS aliases excluded from training. Every labelled test character counts, including missing predictions; an exact match accepts any listed source alternative, with Five-Stroke sequences capped at the API's 32 digits.
+Strict 20% held-out CHISE IDS benchmark: **19,634 test characters**, with the original 78,452-character training split. Training excludes 83 same-CHISE-IDS aliases and 241 additional aliases found in supplemental descriptions. Every labelled test character counts, including missing predictions; exact matches accept any source alternative, and stroke sequences use the API’s 32-digit limit.
 
-| Method | Labelled test characters | Exact | Accuracy |
-| --- | ---: | ---: | ---: |
-| Array30 (`array30`, 行列三〇) | 17,704 | 16,054 | **90.68%** |
-| Cangjie 5 (`cj5`, 倉頡五代) | 19,614 | 17,440 | **88.92%** |
-| Dayi 4 (`dayi4`, 大易四碼) | 2,487 | 2,202 | **88.54%** |
-| Ashide (`ashide`, 葦手入力) | 4,022 | 3,493 | **86.85%** |
-| Wubi 86 (`wb86`, 五筆86) | 19,478 | 16,909 | **86.81%** |
-| Four-Corner (`4c`, 四角號碼) | 6,835 | 5,930 | **86.76%** |
-| Zhengma (`zm`, 鄭碼) | 15,312 | 13,238 | **86.46%** |
-| Five-Stroke (`stroke`, 五筆畫) | 19,564 | 14,821 | **75.76%** |
+| Method | Labelled | Top-1 | Missing | Top-3 recall | Candidates/char |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `array30` | 17,704 | 92.22% | 209 | 92.22% | 1.01 |
+| `cj5` | 19,614 | 89.80% | 147 | 89.88% | 1.06 |
+| `dayi4` | 2,487 | 92.68% | 86 | 92.68% | 0.97 |
+| `ashide` | 4,022 | 91.25% | 28 | 91.25% | 1.05 |
+| `wb86` | 19,478 | 87.45% | 106 | 87.79% | 1.49 |
+| `4c` | 6,835 | 90.36% | 64 | 90.46% | 1.05 |
+| `zm` | 15,312 | 86.93% | 173 | 86.93% | 0.99 |
+| `stroke` | 19,564 | 76.20% | 217 | 77.56% | 1.08 |
 
-The Cangjie and Wubi sources include the Unicode 18 extensions. [Machine-readable results and source checksums](reports/final.json) record the 2026-12-23 run; the compact component tables occupy **1,238,737 bytes** of the 1,500,000-byte limit.
+[Before/after results](reports/failure-clusters.md) and [source checksums](reports/clusters-after.json) record the 2026-12-23 evaluation. Candidate averages include abstentions as zero; methods with fewer than three plausible alternatives return fewer candidates. The table budget is 1,600,000 uncompressed bytes.
 
 ## Usage
 
@@ -30,28 +30,37 @@ bun run check
 ```
 
 ```ts
-import { deriveShapeCodes, resolveShapeCodes } from 'ids2xingma'
+import { deriveShapeCodes, deriveShapeCodeCandidates, resolveShapeCodes } from 'ids2xingma'
 
 deriveShapeCodes('⿰木木')
 // cj5:dd, wb86:ssy, 4c:4499, ashide:ホホ,
 // stroke:12341234, zm:ffvv, array30:vv, dayi4:ii
 
+deriveShapeCodeCandidates('⿰木木', 3).wb86
+// ['ssy', 'ssu', 'ssi']
+
 resolveShapeCodes(['⿰氵青'], [{ method: 'ashide', code: 'シキヘタ' }])
 ```
 
-Queries accept method prefixes such as `zm:VCQ`, `ar:cru`, `dy:xfj`, and `stroke:hspnz`. Input to derivation must be a complete supported IDS; bare characters require a decomposition first.
+Queries accept method prefixes such as `zm:VCQ`, `ar:cru`, `dy:xfj`, and `stroke:hspnz`. Complete supported IDS are accepted; bare components return whichever methods have a component code. Wubi requires a structured IDS.
 
 ## Rebuilding and verification
 
-The builder reads cached dictionaries from `HAN_INPUT_CACHE` (default: the sibling `han-input/cache` directory), plus `cangjie_u18_102859.txt` and `wubi_u18_101870.txt` from `SHAPE_U18_DIR` (default: `/mnt/l/Downloads`). It excludes labels and phrase stems belonging to test characters or their same-IDS aliases before learning component tables; the isolation check replaces every excluded label with poison and requires an identical rebuild.
+The builder reads cached dictionaries from `HAN_INPUT_CACHE` (default: the sibling `han-input/cache` directory), plus the U18 files from `SHAPE_U18_DIR` (default: `/mnt/l/Downloads`). Optional `babelstone-ids.tsv.gz` and `ids-corpus.json.gz` files come from `SHAPE_IDS_DIR` (default: the sibling `ids-input/data` directory under the user’s projects root); they supply bounded leaf decompositions without changing the CHISE split. Missing supplemental files disable that fallback and are reflected in the source checksums.
 
 ```sh
-bun scripts/build-tables.ts
+bun scripts/build-tables.ts --holdout
+bun scripts/benchmark.ts --output reports/clusters-after.json
+bun scripts/check-isolation.ts
+bun test
+bun run check
+bun scripts/build-tables.ts --production
 bun test
 bun run check
 bun scripts/check-isolation.ts
-bun scripts/benchmark.ts --output reports/final.json
 ```
+
+The default build is `--holdout`; `--production` uses all available training labels. Benchmarking rejects production tables; use `bun scripts/build-tables.ts --holdout --output /tmp/shape-holdout.json` followed by `bun scripts/benchmark.ts --tables /tmp/shape-holdout.json` to evaluate while retaining the production artifact. The isolation check verifies a clean production rebuild when applicable, then requires identical strict-holdout tables after poisoning every excluded label and phrase stem.
 
 For development, `SHAPE_VALIDATION=1` selects a separate 20% validation subset from the primary training pool while continuing to exclude the primary test set:
 
@@ -62,7 +71,11 @@ SHAPE_VALIDATION=1 bun scripts/benchmark.ts --tables /tmp/shape-validation.json
 
 ## Component rules
 
-Zhengma preserves boundaries between one-, two-, and three-letter roots, combining two roots within the four-letter budget, retaining the first root's full code for three roots, and using the penultimate and last roots for longer sequences. Two one-letter roots receive `vv` padding; enclosing components precede their contents.[^rules]
+Zhengma preserves boundaries between one-, two-, and three-letter roots, combining two roots within the four-letter budget, retaining the first root's full code for three roots, and using the penultimate and last roots for longer sequences. Two one-letter roots receive `vv` padding; frame-specific rules split enclosing roots around their contents where training compounds support that ordering.[^rules]
+
+`deriveShapeCodeCandidates(ids, maxPerMethod = 3)` returns every method with a distinct, ordered array; empty arrays represent abstentions. Index zero equals the primary code from `deriveShapeCodes`, and the limit is clamped to 1–16 (non-finite values use 3). Alternatives cover discriminator structure, overlap ordering, regional forms, and frame/corner rules without changing the single-code API.
+
+Frame rules require at least four training examples, two more exact matches than the baseline, and 75% exact agreement. Regional substitutions require four examples, a three-match gain, and 80% agreement; simplified and traditional roots retain their scheme-specific distinctions. Recursive fallback preserves known positional roots and bounds depth, cycles, and expansion work.
 
 Phrase stems supply candidate root forms; complete training-compound codes refine their boundaries. Wubi learns separate left/top root forms and discriminator strokes; Five-Stroke retains positional stroke sequences and enclosure ordering.
 
@@ -72,6 +85,7 @@ The cached files' SHA-256 checksums are recorded in the benchmark report; upstre
 
 | Data or rule | Attribution and source |
 | --- | --- |
+| Supplemental IDS | Andrew West, [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.TXT), 2025-06-27; cached shared corpus compiled 2026-11-04, retaining source provenance; unresolved/private-use descriptions are excluded |
 | IDS decompositions | CHISE project, [IDS dataset](https://gitlab.chise.org/CHISE/ids), cached snapshot accessed 2026-12-23 |
 | Cangjie 5 | Rime contributors, [rime-cangjie](https://github.com/rime/rime-cangjie), cached base and extended dictionaries |
 | Wubi 86 | Rime contributors, [rime-wubi](https://github.com/rime/rime-wubi), cached Wubi86 dictionary |

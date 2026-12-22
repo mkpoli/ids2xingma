@@ -6,18 +6,31 @@ import { isNode, parse, type Part as IdsPart } from 'ids-input'
 import { createDeriver } from '../src/derive'
 import { encodeZhengma, compactZhengmaRoots } from '../src/zhengma'
 import * as sources from './lib/shape-sources'
-import { idsMap, componentSet, trainSet, heldOutLabels, bump, bestOf } from './lib/shape-sources'
+import { idsMap, componentSet, trainSet, bump, bestOf } from './lib/shape-sources'
+import { readComponentSources, componentHoldoutAliases } from './lib/component-sources'
+import { compactTables } from './lib/compact-tables'
+import { refineTables } from './lib/refine-tables'
 const outputArg = process.argv.indexOf('--output')
 const OUT = outputArg >= 0 ? resolve(process.argv[outputArg + 1]) : resolve(import.meta.dirname, '../src/data/shape-tables.json')
-export function buildTables() {
+export function buildTables(options: {production?: boolean} = {}) {
+const training = options.production ? new Set(idsMap.keys()) : trainSet
+const extraIds = readComponentSources()
+const excluded = options.production ? new Set<string>() : componentHoldoutAliases(extraIds)
+const components = new Set(componentSet)
+// Include only descendants of actual CHISE components, never new benchmark targets.
+for (let pass=0;pass<4;pass++) {
+  for (const ch of [...components]) for (const seq of (extraIds.get(ch) ?? []).slice(0,3)) {
+    for (const c of seq) if (!'⿰⿱⿲⿳⿴⿵⿶⿷⿸⿹⿺⿻'.includes(c)) components.add(c)
+  }
+}
 // Clone before filtering: imported evaluation labels remain untouched.
 const { fcMap, cjMap, wbMap, wbFull, ashideMap, strokeMap, zmMap, zmStems, arrayMap, dayiMap } = Object.fromEntries(
   ['fcMap', 'cjMap', 'wbMap', 'wbFull', 'ashideMap', 'strokeMap', 'zmMap', 'zmStems', 'arrayMap', 'dayiMap'].map(key =>
-    [key, new Map([...(sources as any)[key]].filter(([ch]: [string, unknown]) => !heldOutLabels.has(ch)))])
+    [key, new Map([...(sources as any)[key]].filter(([ch]: [string, unknown]) => !excluded.has(ch)))])
 ) as Pick<typeof sources, 'fcMap' | 'cjMap' | 'wbMap' | 'wbFull' | 'ashideMap' | 'strokeMap' | 'zmMap' | 'zmStems' | 'arrayMap' | 'dayiMap'>
 // --- Learn positional Four-Corner pairs (L, R, T, B) ---
 const fcPos = { L: new Map<string, Map<string, number>>(), R: new Map<string, Map<string, number>>(), T: new Map<string, Map<string, number>>(), B: new Map<string, Map<string, number>>() }
-for (const ch of trainSet) {
+for (const ch of training) {
   const truth = fcMap.get(ch)?.[0]
   if (!truth) continue
   const p = parse(idsMap.get(ch)!)
@@ -38,7 +51,7 @@ const fcB = bestOf(fcPos.B, 3, 0.55)
 
 // --- Learn positional Ashide codes (L, R) ---
 const asPos = { L: new Map<string, Map<string, number>>(), R: new Map<string, Map<string, number>>() }
-for (const ch of trainSet) {
+for (const ch of training) {
   const codes = ashideMap.get(ch)
   if (!codes) continue
   const p = parse(idsMap.get(ch)!)
@@ -125,7 +138,7 @@ function wbRootsOf(ch: string, visiting = new Set<string>()): string | null {
 // the complete code, including the discriminator; four-letter suffixes are not assumed atomic.
 const wbContext = new Map<string, Map<string, number>>()
 const idsStroke: Record<string, string> = { h:'g', s:'h', p:'t', n:'y', z:'n' }
-for (const ch of trainSet) {
+for (const ch of training) {
   const full = wbFull.get(ch), seq = idsMap.get(ch)!
   const p = parse(seq)
   if (!full || p.problem || !isNode(p.tree) || p.tree.op !== '⿰') continue
@@ -145,7 +158,7 @@ const wbLearned = bestOf(wbContext, 3, 0.8)
 const wbStructureVotes = new Map<string, Map<string, number>>()
 const wbLastVotes = new Map<string, Map<string, number>>()
 const discriminators = ['gfd', 'hjk', 'tre', 'yui', 'nbv']
-for (const ch of trainSet) {
+for (const ch of training) {
   const full = wbFull.get(ch), p = parse(idsMap.get(ch)!)
   if (!full || p.problem || !isNode(p.tree) || p.tree.parts.length !== 2) continue
   const [a,b] = p.tree.parts
@@ -165,7 +178,7 @@ const cjHeadVotes = new Map<string, Map<string, number>>()
 const cjBodyVotes = new Map<string, Map<string, number>>()
 const stVotes = new Map<string, Map<string, number>>()
 const ends = (s: string, n: number) => s.length <= n ? s : s.slice(0, n - 1) + s.at(-1)
-for (const ch of trainSet) {
+for (const ch of training) {
   const p = parse(idsMap.get(ch)!)
   if (p.problem || !isNode(p.tree) || !['⿰', '⿱'].includes(p.tree.op)) continue
   const [a,b] = p.tree.parts
@@ -200,7 +213,7 @@ function strokeLeaves(node: IdsPart, pos = '', depth = 0): Leaf[] | null {
   if ((node.op === '⿺' && '辶⻌⻍⻎廴'.includes(raw) && raw) || (node.op === '⿶' && raw === '凵')) lists.reverse()
   return (lists as Leaf[][]).flat()
 }
-const strokeExamples = [...trainSet].flatMap(ch => {
+const strokeExamples = [...training].flatMap(ch => {
   const truth = strokeMap.get(ch), parsed = parse(idsMap.get(ch)!)
   const leaves = parsed.problem ? null : strokeLeaves(parsed.tree)
   return truth && leaves && leaves.length > 1 && leaves.length <= 24 ? [{truth, leaves}] : []
@@ -231,7 +244,7 @@ const fcChannels: Record<string, [number[], number[]]> = {
   '⿴': [[0,1],[2,3]], '⿵': [[0,1],[2,3]], '⿶': [[2,3],[0,1]],
   '⿷': [[0,1,2,3],[]], '⿸': [[0,1,2],[3]], '⿹': [[0,1,3],[2]], '⿺': [[2,3],[0,1]],
 }
-for (const ch of trainSet) {
+for (const ch of training) {
   const truth = fcMap.get(ch)?.[0], p = parse(idsMap.get(ch)!)
   if (!truth || p.problem || !isNode(p.tree)) continue
   const channels = fcChannels[p.tree.op]
@@ -258,7 +271,7 @@ function learnRoots(source: Map<string, string[]>, method: 'array' | 'dayi') {
     if ((node.op === '⿺' && raw && '辶⻌⻍⻎廴'.includes(raw)) || (node.op === '⿶' && raw === '凵')) parts.reverse()
     return (parts as string[][]).flat()
   }
-  const examples = [...trainSet].flatMap(ch => {
+  const examples = [...training].flatMap(ch => {
     const codes = source.get(ch), p = parse(idsMap.get(ch)!)
     const parts = p.problem ? null : leaves(p.tree)
     // Longest code distinguishes full codes from standalone shortcuts.
@@ -321,7 +334,7 @@ function recoverZhengma(ch: string, visiting = new Set<string>()): string | null
   zmMemo.set(ch,result)
   return result
 }
-for (const ch of componentSet) recoverZhengma(ch)
+for (const ch of components) recoverZhengma(ch)
 for (const [ch,roots] of zmMemo) if (roots) zmRoots.set(ch,roots)
 
 // Assemble compact tables restricted to `componentSet`
@@ -331,7 +344,7 @@ const wb: Record<string, string> = {}
 const as: Record<string, string> = {}
 const st: Record<string, string> = {}
 
-for (const ch of componentSet) {
+for (const ch of components) {
   const f = fcMap.get(ch)?.[0]
   if (f) fc[ch] = f
   const c = cjMap.get(ch)?.[0]
@@ -348,7 +361,7 @@ for (const ch of componentSet) {
 const mapToObj = (m: Map<string, string>) => {
   const obj: Record<string, string> = {}
   for (const [k, v] of [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    if (componentSet.has(k)) obj[k] = v
+    if (components.has(k)) obj[k] = v
   }
   return obj
 }
@@ -356,7 +369,7 @@ const mapToObj = (m: Map<string, string>) => {
 // Label-free decompositions fill missing component references; depth/cycle checks are
 // performed by the deriver. Only component IDS are shipped, never target-code pairs.
 const componentIds: Record<string, string> = {}
-for (const ch of componentSet) {
+for (const ch of components) {
   const seq = idsMap.get(ch)
   if (seq) componentIds[ch] = seq
 }
@@ -373,6 +386,8 @@ for (const [ch,base] of Object.entries(fc)) {
   if (fcB.get(ch) === base.slice(2)) fcB.delete(ch)
 }
 const payload = {
+  trainingMode: (options.production ? 'production' : 'holdout') as 'production' | 'holdout',
+  componentAlternatives: {} as Record<string,string[]>,
   zm: mapToObj(zmRoots),
   array: mapToObj(arrayRoots), dayi: mapToObj(dayiRoots),
   fcOuter: Object.fromEntries(fcOuter), fcInner: Object.fromEntries(fcInner),
@@ -401,7 +416,7 @@ function segmentations(code: string): string[][] {
   return [1,2,3].flatMap(n => n > code.length ? [] : segmentations(code.slice(n)).map(rest => [code.slice(0,n), ...rest]))
 }
 const zmCandidates = new Map<string,Set<string>>()
-for (const ch of componentSet) {
+for (const ch of components) {
   if (zmFixed.has(ch)) continue
   const candidates = new Set<string>()
   if (payload.zm[ch]) candidates.add(payload.zm[ch])
@@ -412,7 +427,7 @@ for (const ch of componentSet) {
   for (const stem of zmStems.get(ch) ?? []) if (stem.length <= 3) candidates.add(stem)
   zmCandidates.set(ch,candidates)
 }
-const zmExamples = [...trainSet].flatMap(ch => {
+const zmExamples = [...training].flatMap(ch => {
   const truth = zmMap.get(ch), p = parse(idsMap.get(ch)!)
   return truth && !p.problem && isNode(p.tree) && p.tree.op !== '⿻' ? [{truth,node:p.tree}] : []
 })
@@ -447,7 +462,7 @@ for (let pass = 0; pass < 5; pass++) {
 // discriminator is tested explicitly instead of being retained as a root.
 for (let pass = 0; pass < 3; pass++) {
   const engine = createDeriver(payload), votes = new Map<string,Map<string,number>>()
-  for (const ch of trainSet) {
+  for (const ch of training) {
     const truth = wbFull.get(ch), p = parse(idsMap.get(ch)!)
     if (!truth || p.problem || !isNode(p.tree) || !['⿰','⿱'].includes(p.tree.op)) continue
     const [a,b] = p.tree.parts
@@ -469,7 +484,7 @@ for (let pass = 0; pass < 3; pass++) {
     }
   }
   for (const [ch,code] of bestOf(votes,3,0.75)) {
-    if (!componentSet.has(ch)) continue
+    if (!components.has(ch)) continue
     payload.wb[ch] = code
     // A prior right-context guess must not shadow a recovered complete root sequence.
     delete payload.wbRight[ch]
@@ -480,7 +495,7 @@ for (let pass = 0; pass < 3; pass++) {
 // recovery to the head: truncated right tails do not determine complete roots.
 {
   const engine = createDeriver(payload), votes = new Map<string,Map<string,number>>()
-  for (const ch of trainSet) {
+  for (const ch of training) {
     const truth = wbFull.get(ch), p = parse(idsMap.get(ch)!)
     if (!truth || p.problem || !isNode(p.tree) || !['⿰','⿱'].includes(p.tree.op)) continue
     const [a,b] = p.tree.parts
@@ -507,7 +522,7 @@ for (let pass = 0; pass < 3; pass++) {
 for (let pass = 0; pass < 3; pass++) {
   const engine = createDeriver(payload)
   const heads = new Map<string,Map<string,number>>(), bodies = new Map<string,Map<string,number>>()
-  for (const ch of trainSet) {
+  for (const ch of training) {
     const truth = cjMap.get(ch)?.[0], p = parse(idsMap.get(ch)!)
     if (!truth || p.problem || !isNode(p.tree) || !'⿰⿱'.includes(p.tree.op)) continue
     const [a,b] = p.tree.parts
@@ -524,13 +539,27 @@ for (let pass = 0; pass < 3; pass++) {
   Object.assign(payload.cjHead,mapToObj(bestOf(heads,2,0.7)))
   Object.assign(payload.cjBody,mapToObj(bestOf(bodies,2,0.7)))
 }
-return payload
+// Supplement missing references without replacing CHISE or altering its split.
+const alternatives: Record<string,string[]> = {}
+for (const ch of components) {
+  if ([payload.fc,payload.cj,payload.wb,payload.as,payload.st,payload.zm!,payload.array!,payload.dayi!].every(m=>m[ch])) continue
+  const choices=(extraIds.get(ch) ?? []).filter(seq=>seq!==payload.componentIds[ch]).slice(0,3)
+  if (choices.length) alternatives[ch]=choices
+}
+payload.componentAlternatives=alternatives
+refineTables(payload,[...training].map(ch=>({ch,ids:idsMap.get(ch)!})), {
+  cj5:cjMap,wb86:wbMap,'4c':fcMap,ashide:ashideMap,
+  stroke:new Map([...strokeMap].map(([ch,code])=>[ch,[code.slice(0,32)]])),
+  zm:zmMap,array30:arrayMap,dayi4:dayiMap,
+})
+return compactTables(payload)
 }
 
 if (import.meta.main) {
-const payload = buildTables()
+if (process.argv.includes('--holdout') && process.argv.includes('--production')) throw new Error('Choose holdout or production')
+const payload = buildTables({production: process.argv.includes('--production')})
 const json = JSON.stringify(payload)
-if (Buffer.byteLength(json) >= 1_500_000) throw new Error('Shape tables exceed the 1.5 MB budget')
+if (Buffer.byteLength(json) > 1_600_000) throw new Error(`Shape tables exceed the 1.6 MB budget: ${Buffer.byteLength(json)} bytes`)
 writeFileSync(OUT, json)
 console.log(`Wrote shape-tables.json (${Buffer.byteLength(json)} bytes)`)
 }

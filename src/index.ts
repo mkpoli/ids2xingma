@@ -1,2 +1,2 @@
 export * from './methods'
-export { deriveShapeCodes, deriveShapeCodesForIds, resolveShapeCodes, type ResolvedShapeCode } from './derive'
+export { deriveShapeCodeCandidates, deriveShapeCodes, deriveShapeCodesForIds, resolveShapeCodes, type ResolvedShapeCode } from './derive'

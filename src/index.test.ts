@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { deriveShapeCodes, resolveShapeCodes, parseShapeQuery, SHAPE_METHODS, normalizeShapeInput } from './index'
+import { deriveShapeCodeCandidates, deriveShapeCodes, resolveShapeCodes, parseShapeQuery, SHAPE_METHODS, normalizeShapeInput } from './index'
 import { createDeriver, type Tables } from './derive'
 import { compactZhengmaRoots, encodeZhengma } from './zhengma'
-import tables from './data/shape-tables.json'
+import rawTables from './data/shape-tables.json'
+const tables = rawTables as Tables
 
 describe('ids2xingma', () => {
   test('derives all eight methods from IDS', () => {
@@ -96,4 +97,65 @@ describe('Zhengma root composition', () => {
     expect(zm('⿺辶首')).toBe('wunl')
     expect(zm('⿰木水')).toBeUndefined()
   })
+})
+
+describe('candidate API and bounded component fallbacks', () => {
+  test.each(['⿰木木','⿰氵青','⿴囗木','⿹戈木','⿻木木','⿰木','木','⿰'.repeat(300)+'木'.repeat(301)])('preserves primary ordering and candidate bounds', ids => {
+    const primary=Object.fromEntries(deriveShapeCodes(ids).map(c=>[c.method,c.code]))
+    for (const limit of [1,2,3,0,NaN,Infinity,100]) {
+      const result=deriveShapeCodeCandidates(ids,limit)
+      for (const method of SHAPE_METHODS) {
+        expect(result[method][0]).toBe(primary[method])
+        expect(new Set(result[method]).size).toBe(result[method].length)
+        expect(result[method].length).toBeLessThanOrEqual(Number.isFinite(limit)?Math.max(1,Math.min(16,limit)):3)
+      }
+    }
+  })
+  test('offers alternative discriminator structure classes without changing primary', () => {
+    expect(deriveShapeCodeCandidates('⿰木木').wb86).toEqual(['ssy','ssu','ssi'])
+    expect(deriveShapeCodeCandidates('⿰木木',1).wb86).toEqual(['ssy'])
+  })
+  test('tries a resolvable alternate after a cyclic decomposition', () => {
+    const engine=createDeriver({...tables,dayi:{木:'i'},rootPos:{},regional:{},frames:{},
+      componentIds:{甲:'⿰乙木',乙:'⿰甲木'},componentAlternatives:{甲:['⿰木木']}})
+    expect(engine.deriveShapeCodes('⿰甲木').find(c=>c.method==='dayi4')?.code).toBe('iii')
+    const cyclic=createDeriver({...tables,dayi:{木:'i'},rootPos:{},regional:{},frames:{},
+      componentIds:{甲:'⿰乙木',乙:'⿰甲木'},componentAlternatives:{}})
+    expect(cyclic.deriveShapeCodes('⿰甲木').find(c=>c.method==='dayi4')).toBeUndefined()
+  })
+  test('preserves known positional components instead of expanding them', () => {
+    const engine=createDeriver({...tables,as:{木:'ホ'},asL:{甲:'タ'},asR:{},regional:{},frames:{},
+      componentIds:{甲:'⿰乙乙'},componentAlternatives:{}})
+    expect(engine.deriveShapeCodes('⿰甲木').find(c=>c.method==='ashide')?.code).toBe('タホ')
+  })
+  test('frame opening and closing roots survive nested truncation', () => {
+    const engine=createDeriver({...tables,array:{衣:'ylx',木:'v',口:';'},rootPos:{},regional:{},
+      frames:{array30:{'⿴衣':{open:'y',close:'lx',take:64}}},componentIds:{},componentAlternatives:{}})
+    const code=(ids:string)=>engine.deriveShapeCodes(ids).find(c=>c.method==='array30')?.code
+    expect(code('⿴衣木')).toBe('yvlx')
+    expect(code('⿰口⿴衣木')).toBe(';yvx')
+  })
+})
+
+test('fallbacks respect scheme operators and normalize newly expanded leaves', () => {
+  const engine=createDeriver({...tables,st:{木:'hspn'},stPos:{},array:{木:'v'},rootPos:{},
+    regional:{array30:{朩:'木'}},componentIds:{甲:'⿻木木',乙:'⿰朩木'},
+    componentAlternatives:{甲:['⿰木木']}})
+  expect(engine.deriveShapeCodes('⿰甲木').find(c=>c.method==='stroke')?.code).toBe('123412341234')
+  expect(engine.deriveShapeCodes('⿰乙木').find(c=>c.method==='array30')?.code).toBe('vvv')
+})
+
+test('atomic Wubi roots use root-character stroke keys, without discriminator alternatives', () => {
+  const codes=deriveShapeCodeCandidates('⿻一丨')
+  expect(codes.wb86[0]).toBe('fgh')
+  expect(codes.wb86).not.toContain('fh')
+  expect(codes.wb86).not.toContain('fj')
+})
+
+test('direct and expanded leaves receive one regional substitution', () => {
+  const engine=createDeriver({...tables,array:{乙:'b',丙:'c',木:'v'},rootPos:{},
+    regional:{array30:{甲:'乙',乙:'丙'}},componentIds:{丁:'⿰甲木'},componentAlternatives:{}})
+  const code=(ids:string)=>engine.deriveShapeCodes(ids).find(c=>c.method==='array30')?.code
+  expect(code('⿰甲木')).toBe('bv')
+  expect(code('⿰丁木')).toBe('bvv')
 })
