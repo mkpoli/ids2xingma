@@ -568,6 +568,10 @@ const labels = {
 refineTables(payload,examples,labels)
 const tables: Tables = compactTables(payload)
 tuneTables(tables,examples,labels)
+// Unencoded characters use components that no encoded character contains.
+// Their corpus decompositions carry no labels, so holdout tables include them too.
+const coded = [tables.cj,tables.wb,tables.fc,tables.as,tables.st,tables.zm,tables.array,tables.dayi]
+for (const [ch,ids] of idsMap) if (ch >= '一' && ch <= '\u9FFF' && !coded.every(table => table?.[ch])) tables.componentIds[ch] ??= ids
 return tables
 }
 
