@@ -1,6 +1,6 @@
 // Build compact component tables from cached sources; filter held-out labels before inference.
 // Usage: HAN_INPUT_CACHE=<cache-dir> bun scripts/build-tables.ts
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isNode, parse, type Part as IdsPart } from 'ids-input'
 import { createDeriver, type Tables } from '../src/derive'
@@ -572,6 +572,9 @@ tuneTables(tables,examples,labels)
 // Their corpus decompositions carry no labels, so holdout tables include them too.
 const coded = [tables.cj,tables.wb,tables.fc,tables.as,tables.st,tables.zm,tables.array,tables.dayi]
 for (const [ch,ids] of idsMap) if (ch >= '一' && ch <= '\u9FFF' && !coded.every(table => table?.[ch])) tables.componentIds[ch] ??= ids
+// Beyond the main block, only components listed as in use are shipped, to stay within the size budget.
+const rare = readFileSync(resolve(import.meta.dirname,'data/rare-components.txt'),'utf8').split(/\r?\n/).filter(Boolean)
+for (const ch of rare) if (idsMap.has(ch)) tables.componentIds[ch] ??= idsMap.get(ch)!
 return tables
 }
 
