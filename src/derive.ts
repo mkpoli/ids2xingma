@@ -472,9 +472,10 @@ function deriveShapeCodes(ids: string): DerivedShapeCode[] {
     return isNode(node) && '⿰⿱⿲⿳⿴⿵⿶⿷⿸⿹⿺⿻'.includes(node.op) && node.parts.every(p => supported(p, depth + 1))
   }
   if (!supported(parsed.tree)) return []
+  const { tree } = parsed
   return SHAPE_METHODS.flatMap(method => {
-    const engine = method === 'stroke' && impliesMainland(parsed.tree) ? engineFor('mainland') : self
-    const code = engine.encode(method, engine.prepare(parsed.tree, method))
+    const engine = method === 'stroke' && impliesMainland(tree) ? engineFor('mainland') : self
+    const code = engine.encode(method, engine.prepare(tree, method))
     return code ? [{ method, code }] : []
   })
 }
