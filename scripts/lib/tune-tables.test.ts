@@ -30,3 +30,24 @@ test('later extensions train the mainland stroke profile only', () => {
   const encode = (standard: 'taiwan' | 'mainland') => { const e = createDeriver(t, standard); return e.stroke({ op: '⿰', parts: ['甲', '木'] } as never) }
   expect([encode('taiwan'), encode('mainland')]).toEqual(['hhhspn', 'phspn'])
 })
+
+test('a value favoured only by the sampled rows is rejected', () => {
+  const t = { ...empty(), array: { 甲: 'a', 木: 'v' } }
+  const examples = Array.from({ length: 600 }, (_, i) => ({ ch: String.fromCodePoint(0x4E00 + i), ids: '⿰甲木' }))
+  const codes = Object.fromEntries(examples.map(({ ch }, i) => [ch, i % 2 === 0 && i < 320 ? 'bv' : 'av']))
+  tuneTables(t, examples, labelled('array30', codes))
+  expect(code(t, 'array30', '⿰甲木')).toBe('av')
+})
+
+test('tuned values apply by position in Ashide and through radical forms', () => {
+  const t = { ...empty(), as: { 甲: 'ア', 木: 'キ' }, asL: { 甲: 'ア' }, cj: { 儿: 'lu', 木: 'd' }, tuned: { ashide: { '⿰0甲': 'イ' }, cj5: { 儿: 'hu' } } }
+  expect(code(t, 'ashide', '⿰甲木')).toBe('イキ')
+  expect(code(t, 'cj5', '⿰⼉木')).toBe(code(t, 'cj5', '⿰儿木'))
+})
+
+test('both deriver standards offer the other as a stroke candidate', () => {
+  const t = { ...empty(), st: { 甲: 'hh', 木: 'hspn' }, mainland: { stroke: { 甲: 'p' }, cues: '' } }
+  for (const standard of ['taiwan', 'mainland'] as const) {
+    expect(createDeriver(t, standard).deriveShapeCodeCandidates('⿰甲木').stroke.sort()).toEqual(['111234', '31234'])
+  }
+})

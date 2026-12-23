@@ -132,7 +132,8 @@ function tuneMethod(t: Tables, examples: Example[], labels: Labels, method: Shap
           const score = tryValue(value, rows)
           if (score > best) { best = score; chosen = value }
         }
-        if (chosen !== undefined) table[key] = chosen
+        // A sampled winner must also gain over the whole group.
+        if (chosen !== undefined && (step === 1 || tryValue(chosen, group.cases) > group.cases.filter(right).length)) table[key] = chosen
 
         function candidates(c: Case, current: string | null): Set<string> {
           const out = new Set<string>()

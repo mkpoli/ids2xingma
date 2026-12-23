@@ -103,9 +103,10 @@ const SHIBIE: Record<string, readonly [string, string, string]> = {
 const STROKE_TO_DIGIT: Record<string, string> = { h: '1', s: '2', p: '3', n: '4', z: '5' }
 
 const normLeaf = (ch: string) => radicalEquivalent(ch)
+const tunedValue = (table: Record<string, string> | undefined, pos: string, ch: string) => table?.[pos + ch] ?? table?.[pos + normLeaf(ch)]
 const tunedAt = (method: ShapeMethod, pos: string, ch: string) =>
-  (method === 'stroke' && standard === 'mainland' ? T.mainland?.stroke[pos + ch] ?? T.mainland?.stroke[ch] : undefined) ?? T.tuned?.[method]?.[pos + ch]
-const tunedAny = (method: ShapeMethod, ch: string) => T.tuned?.[method]?.[ch]
+  (method === 'stroke' && standard === 'mainland' ? tunedValue(T.mainland?.stroke, pos, ch) ?? tunedValue(T.mainland?.stroke, '', ch) : undefined) ?? tunedValue(T.tuned?.[method], pos, ch)
+const tunedAny = (method: ShapeMethod, ch: string) => tunedValue(T.tuned?.[method], '', ch)
 const ends = (code: string, n: number) => code.length <= n ? code : code.slice(0, n - 1) + code.at(-1)
 // Expand only missing references. No target character or whole-IDS code lookup is used.
 function expandMissing(node: IdsPart, known: (ch: string, pos: string) => boolean, depth = 0, budget = { remaining: 512 }, pos = '', visiting = new Set<string>(), options: {normalize?:(ch:string)=>string; overlap?:boolean} = {}): IdsPart {
@@ -358,17 +359,17 @@ function deriveWubi(node: IdsPart): string | null {
 
 // Ashide v5 has two/three-key budgets, including the reversed budgets of lower
 // enclosures. Rules: Nakayama, https://ashide.otodo.net/setumei/bunkai.html (2021).
-function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any'): string | null {
+function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any', at = ''): string | null {
   if (typeof node === 'string') {
     const c = normLeaf(node)
-    const positional = tunedAt('ashide', pos, node) ?? (pos === 'L' ? T.asL[node] ?? T.asL[c] : pos === 'R' ? T.asR[node] ?? T.asR[c] : undefined)
+    const positional = tunedAt('ashide', at, node) ?? (pos === 'L' ? T.asL[node] ?? T.asL[c] : pos === 'R' ? T.asR[node] ?? T.asR[c] : undefined)
     const base = positional ?? tunedAny('ashide', node) ?? T.as[node] ?? T.as[c]
     return base ? ends(base, budget) : null
   }
   if (!isNode(node)) return null
   const frame = T.frames?.ashide?.[frameKey(node)]
   if (frame) {
-    const inner = deriveAshide(node.parts[1])
+    const inner = deriveAshide(node.parts[1], 5, 'any', node.op + 1)
     return inner ? ends(frame.open + ends(inner,frame.take) + frame.close,budget) : null
   }
   let parts = node.parts
@@ -379,17 +380,19 @@ function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any')
   const a = parts[0]
   const b: IdsPart = parts.length === 3 ? { ...node, op: node.op === '⿲' ? '⿰' : '⿱', parts: parts.slice(1) } : parts[1]
   if (!a || !b) return null
+  // Positions name the slot in the source IDS, before lower enclosures are reversed.
+  const atA = node.op + (lower ? 1 : 0), atB = node.op + (lower ? 0 : 1)
   if (budget === 2) {
-    const first = deriveAshide(a, 5, 'L'), last = deriveAshide(b, 5, 'R')
+    const first = deriveAshide(a, 5, 'L', atA), last = deriveAshide(b, 5, 'R', atB)
     return first && last ? first[0] + last.at(-1) : null
   }
   if (budget === 3) {
-    const head = deriveAshide(a, 2, 'L')
-    const body = deriveAshide(b, 2, 'R')
+    const head = deriveAshide(a, 2, 'L', atA)
+    const body = deriveAshide(b, 2, 'R', atB)
     return head && body ? head + (head.length === 1 ? body : body.at(-1)) : null
   }
-  const head = deriveAshide(a, lower ? 3 : 2, lower ? 'R' : 'L')
-  const body = deriveAshide(b, lower ? 2 : 3, lower ? 'L' : 'R')
+  const head = deriveAshide(a, lower ? 3 : 2, lower ? 'R' : 'L', atA)
+  const body = deriveAshide(b, lower ? 2 : 3, lower ? 'L' : 'R', atB)
   return head && body ? head + body : null
 }
 
@@ -469,7 +472,7 @@ function deriveShapeCodes(ids: string): DerivedShapeCode[] {
   }
   if (!supported(parsed.tree)) return []
   return SHAPE_METHODS.flatMap(method => {
-    const engine = method === 'stroke' && impliesMainland(parsed.tree) ? mainlandEngine() : self
+    const engine = method === 'stroke' && impliesMainland(parsed.tree) ? engineFor('mainland') : self
     const code = engine.encode(method, engine.prepare(parsed.tree, method))
     return code ? [{ method, code }] : []
   })
@@ -480,8 +483,8 @@ const impliesMainland = (node: IdsPart): boolean => typeof node === 'string'
   ? mainlandCues.has(node)
   : isNode(node) && node.parts.some(impliesMainland)
 type StrokeEngine = Pick<typeof self, 'encode' | 'prepare'>
-let mainlandCache: StrokeEngine | undefined
-const mainlandEngine = (): StrokeEngine => standard === 'mainland' ? self : mainlandCache ??= createDeriver(T, 'mainland')
+let otherEngine: StrokeEngine | undefined
+const engineFor = (wanted: StrokeStandard): StrokeEngine => wanted === standard ? self : otherEngine ??= createDeriver(T, wanted)
 
 /** Complete code for an already prepared tree. */
 function encode(method: ShapeMethod, node: IdsPart): string | null {
@@ -518,7 +521,7 @@ function deriveShapeCodeCandidates(ids: string, maxPerMethod = 3): Record<ShapeM
     variants.push('⿰'+node.parts.map(serializeIds).join(''),'⿰'+[...node.parts].reverse().map(serializeIds).join(''))
   }
   // The other national stroke standard is always a plausible alternative.
-  if (T.mainland) for (const engine of [self, mainlandEngine()]) add('stroke', engine.encode('stroke', engine.prepare(node, 'stroke')))
+  if (T.mainland) for (const engine of [engineFor('taiwan'), engineFor('mainland')]) add('stroke', engine.encode('stroke', engine.prepare(node, 'stroke')))
   // Region-sensitive forms retain their distinctions in the primary API.
   for (const [a,b] of [['戶','户'],['朩','木'],['⺼','月'],['⻌','辶'],['⻍','辶'],['⺾','艹'],['⺿','艹']]) {
     if (ids.includes(a)) variants.push(ids.replaceAll(a,b))
