@@ -180,3 +180,7 @@ test('packed tables round-trip', () => {
   expect(packTables(full)).toEqual(rawTables as PackedTables)
   expect(unpackTables(packTables(full))).toEqual(full)
 })
+
+test('components absent from every encoded character still resolve', () => {
+  for (const ids of ['⿰魚粵', '⿺乞怜', '⿱淚水', '⿸疒烙']) expect(deriveShapeCodes(ids).map(c => c.method).sort()).toEqual([...SHAPE_METHODS].sort())
+})
