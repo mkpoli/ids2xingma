@@ -573,7 +573,7 @@ tuneTables(tables,examples,labels)
 const coded = [tables.cj,tables.wb,tables.fc,tables.as,tables.st,tables.zm,tables.array,tables.dayi]
 for (const [ch,ids] of idsMap) if (ch >= '一' && ch <= '\u9FFF' && !coded.every(table => table?.[ch])) tables.componentIds[ch] ??= ids
 // Beyond the main block, only components listed as in use are shipped, to stay within the size budget.
-const rare = readFileSync(resolve(import.meta.dirname,'data/rare-components.txt'),'utf8').split('\n').filter(Boolean)
+const rare = readFileSync(resolve(import.meta.dirname,'data/rare-components.txt'),'utf8').split(/\r?\n/).filter(Boolean)
 for (const ch of rare) if (idsMap.has(ch)) tables.componentIds[ch] ??= idsMap.get(ch)!
 return tables
 }
