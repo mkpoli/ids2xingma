@@ -2,6 +2,7 @@
 // Derived codes are inferred from IDS structure, never attested claims.
 import { compatibilitySequences, isNode, parse, type Part as IdsPart } from 'ids-input'
 import shapeTables from './data/shape-tables.json'
+import { unpackTables, type PackedTables } from './tables'
 import { encodeZhengma, compactZhengmaRoots } from './zhengma'
 import { SHAPE_METHOD_INFO, SHAPE_METHODS, type ShapeMethod, type DerivedShapeCode } from './methods'
 
@@ -23,6 +24,10 @@ const radicalEquivalent = (char: string) => {
 export type FrameRule = { open: string; close: string; take: number }
 export type Tables = {
   trainingMode?: 'holdout' | 'production'
+  /** Per-method component values keyed by position (`⿰0` + component), bare component, or serialized subtree. */
+  tuned?: Partial<Record<ShapeMethod, Record<string, string>>>
+  /** Stroke values that differ under the mainland standard, and components whose presence implies it. */
+  mainland?: { stroke: Record<string, string>; cues: string }
   componentAlternatives?: Record<string, string[]>
   frames?: Partial<Record<ShapeMethod, Record<string, FrameRule>>>
   corners?: Record<string, string>
@@ -53,7 +58,9 @@ export type Tables = {
   asR: Record<string, string>
   st: Record<string, string>
 }
-export function createDeriver(T: Tables) {
+export const serializeIds = (node: IdsPart): string => typeof node === 'string' ? node : isNode(node) ? node.op + node.parts.map(serializeIds).join('') : ''
+export type StrokeStandard = 'taiwan' | 'mainland'
+export function createDeriver(T: Tables, standard: StrokeStandard = 'taiwan') {
 
 const CJ_RADICAL: Record<string, string> = {
   '氵': 'e', '⺡': 'e', '扌': 'q', '⺘': 'q', '亻': 'o', '艹': 't', '⺾': 't', '⺿': 't',
@@ -96,6 +103,10 @@ const SHIBIE: Record<string, readonly [string, string, string]> = {
 const STROKE_TO_DIGIT: Record<string, string> = { h: '1', s: '2', p: '3', n: '4', z: '5' }
 
 const normLeaf = (ch: string) => radicalEquivalent(ch)
+const tunedValue = (table: Record<string, string> | undefined, pos: string, ch: string) => table?.[pos + ch] ?? table?.[pos + normLeaf(ch)]
+const tunedAt = (method: ShapeMethod, pos: string, ch: string) =>
+  (method === 'stroke' && standard === 'mainland' ? tunedValue(T.mainland?.stroke, pos, ch) ?? tunedValue(T.mainland?.stroke, '', ch) : undefined) ?? tunedValue(T.tuned?.[method], pos, ch)
+const tunedAny = (method: ShapeMethod, ch: string) => tunedValue(T.tuned?.[method], '', ch)
 const ends = (code: string, n: number) => code.length <= n ? code : code.slice(0, n - 1) + code.at(-1)
 // Expand only missing references. No target character or whole-IDS code lookup is used.
 function expandMissing(node: IdsPart, known: (ch: string, pos: string) => boolean, depth = 0, budget = { remaining: 512 }, pos = '', visiting = new Set<string>(), options: {normalize?:(ch:string)=>string; overlap?:boolean} = {}): IdsPart {
@@ -130,8 +141,16 @@ function wrapFrame(method: ShapeMethod, node: IdsPart, inside: string): string |
   return rule ? rule.open + ends(inside, rule.take) + rule.close : undefined
 }
 const delayed = (raw: string) => !!raw && '辶⻌⻍⻎廴'.includes(raw)
+// A tuned subtree becomes one leaf named by its own serialization.
+function foldTuned(node:IdsPart,method:ShapeMethod,pos=''): IdsPart {
+  if (!isNode(node)) return node
+  const key=serializeIds(node)
+  if (pos && (tunedAt(method,pos,key) || tunedAny(method,key))) return key
+  return {...node,parts:node.parts.map((p,i)=>foldTuned(p,method,node.op+i))}
+}
 function prepare(node:IdsPart,method:ShapeMethod): IdsPart {
-  return expandMissing(node,(c,pos)=> {
+  return foldTuned(expandMissing(node,(c,pos)=> {
+    if (tunedAt(method,pos,c) || tunedAny(method,c)) return true
     switch(method) {
       case 'cj5': return !!(T.cj[c] ?? CJ_RADICAL[c] ?? T.cjHead?.[c] ?? T.cjBody?.[c])
       case 'wb86': return !!(T.wbPos?.[pos+c] ?? T.wb[c])
@@ -144,19 +163,20 @@ function prepare(node:IdsPart,method:ShapeMethod): IdsPart {
         return !!(T.rootPos?.[table+pos+c] ?? T[table]?.[c])
       }
     }
-  },0,{remaining:512},'',new Set(),{normalize:c=>T.regional?.[method]?.[c] ?? c,overlap:!['stroke','zm','array30','dayi4'].includes(method)})
+  },0,{remaining:512},'',new Set(),{normalize:c=>T.regional?.[method]?.[c] ?? c,overlap:!['stroke','zm','array30','dayi4'].includes(method)}),method)
 }
 
 
 
-function fcPosCode(node: IdsPart, pos: 'full' | 'L' | 'R' | 'T' | 'B'): string | null {
+function fcPosCode(node: IdsPart, pos: 'full' | 'L' | 'R' | 'T' | 'B', at = ''): string | null {
   if (typeof node === 'string') {
-    const c = normLeaf(node)
+    const c = normLeaf(node), tuned = tunedAt('4c', at, node)
+    if (tuned) return pos === 'full' ? tuned : pos === 'L' ? tuned[0] + tuned[2] : pos === 'R' ? tuned[1] + tuned[3] : pos === 'T' ? tuned.slice(0, 2) : tuned.slice(2)
     if (pos === 'L' && (T.fcL[node] ?? T.fcL[c])) return T.fcL[node] ?? T.fcL[c]
     if (pos === 'R' && (T.fcR[node] ?? T.fcR[c])) return T.fcR[node] ?? T.fcR[c]
     if (pos === 'T' && (T.fcT[node] ?? T.fcT[c])) return T.fcT[node] ?? T.fcT[c]
     if (pos === 'B' && (T.fcB[node] ?? T.fcB[c])) return T.fcB[node] ?? T.fcB[c]
-    const base = T.fc[node] ?? T.fc[c] ?? FC_RADICAL[node] ?? FC_RADICAL[c]
+    const base = tunedAny('4c', node) ?? T.fc[node] ?? T.fc[c] ?? FC_RADICAL[node] ?? FC_RADICAL[c]
     if (!base) return null
     if (pos === 'full') return base
     if (pos === 'L') return base[0] + base[2]
@@ -174,29 +194,29 @@ function fcPosCode(node: IdsPart, pos: 'full' | 'L' | 'R' | 'T' | 'B'): string |
   return full[2] + full[3]
 }
 
-function deriveFourCorner(node: IdsPart): string | null {
-  if (typeof node === 'string') return fcPosCode(node, 'full')
+function deriveFourCorner(node: IdsPart, at = ''): string | null {
+  if (typeof node === 'string') return fcPosCode(node, 'full', at)
   if (!isNode(node)) return null
   const { op, parts } = node
   const firstRaw = typeof parts[0] === 'string' ? normLeaf(parts[0]) : ''
   if (op === '⿰' && parts.length === 2) {
-    const l = fcPosCode(parts[0], 'L'), r = fcPosCode(parts[1], 'R')
+    const l = fcPosCode(parts[0], 'L', op + 0), r = fcPosCode(parts[1], 'R', op + 1)
     return l && r ? l[0] + r[0] + l[1] + r[1] : null
   }
   if (op === '⿲' && parts.length === 3) {
-    const l = fcPosCode(parts[0], 'L'), r = fcPosCode(parts[2], 'R')
+    const l = fcPosCode(parts[0], 'L', op + 0), r = fcPosCode(parts[2], 'R', op + 2)
     return l && r ? l[0] + r[0] + l[1] + r[1] : null
   }
   if (op === '⿱' && parts.length === 2) {
-    const t = fcPosCode(parts[0], 'T'), b = fcPosCode(parts[1], 'B')
+    const t = fcPosCode(parts[0], 'T', op + 0), b = fcPosCode(parts[1], 'B', op + 1)
     return t && b ? t + b : null
   }
   if (op === '⿳' && parts.length === 3) {
-    const t = fcPosCode(parts[0], 'T'), b = fcPosCode(parts[2], 'B')
+    const t = fcPosCode(parts[0], 'T', op + 0), b = fcPosCode(parts[2], 'B', op + 2)
     return t && b ? t + b : null
   }
-  const p0 = deriveFourCorner(parts[0])
-  const p1 = parts[1] ? deriveFourCorner(parts[1]) : null
+  const p0 = deriveFourCorner(parts[0], op + 0)
+  const p1 = parts[1] ? deriveFourCorner(parts[1], op + 1) : null
   if (!p0 || !p1) return null
   const mask = T.corners?.[frameKey(node)]
   if (mask) {
@@ -207,12 +227,12 @@ function deriveFourCorner(node: IdsPart): string | null {
   const outer = T.fcOuter?.[op + firstRaw], inner = T.fcInner?.[op + inside]
   switch (op) {
     case '⿴': return firstRaw && '囗門门⻔鬥'.includes(firstRaw)
-      ? (outer ?? p0.slice(0,2)) + (inner ?? fcPosCode(parts[1], 'B')) : p0
-    case '⿵': return (outer ?? p0.slice(0,2)) + (inner ?? fcPosCode(parts[1], 'B'))
+      ? (outer ?? p0.slice(0,2)) + (inner ?? fcPosCode(parts[1], 'B', op + 1)) : p0
+    case '⿵': return (outer ?? p0.slice(0,2)) + (inner ?? fcPosCode(parts[1], 'B', op + 1))
     case '⿶': return (inner ?? p1.slice(0,2)) + (outer ?? p0.slice(2))
     case '⿷': return outer ?? p0
     case '⿸': {
-      const bottom = fcPosCode(parts[1], 'B')!
+      const bottom = fcPosCode(parts[1], 'B', op + 1)!
       return (outer ?? p0.slice(0,3)) + (inner ?? (bottom[1] === '0' ? bottom[0] : bottom[1]))
     }
     case '⿹': {
@@ -229,14 +249,14 @@ function deriveFourCorner(node: IdsPart): string | null {
 }
 
 type CjNode = { code: string; split: boolean; tail?: string; sub?: [CjNode, CjNode] }
-function deriveCangjie(node: IdsPart): CjNode | null {
+function deriveCangjie(node: IdsPart, pos = ''): CjNode | null {
   if (typeof node === 'string') {
     const c = normLeaf(node)
-    const code = CJ_RADICAL[node] ?? T.cj[node] ?? CJ_RADICAL[c] ?? T.cj[c] ?? T.cjBody?.[node] ?? T.cjHead?.[node] ?? T.cjBody?.[c] ?? T.cjHead?.[c]
+    const code = tunedAt('cj5', pos, node) ?? tunedAny('cj5', node) ?? CJ_RADICAL[node] ?? T.cj[node] ?? CJ_RADICAL[c] ?? T.cj[c] ?? T.cjBody?.[node] ?? T.cjHead?.[node] ?? T.cjBody?.[c] ?? T.cjHead?.[c]
     return code ? { code, split: false } : null
   }
   if (!isNode(node)) return null
-  const ps = node.parts.map(deriveCangjie)
+  const ps = node.parts.map((p, i) => deriveCangjie(p, node.op + i))
   if (ps.some(p => !p)) return null
   const parts = ps as CjNode[]
   if (node.op === '⿻') return { code: ends(parts.map(p => p.code).join(''), 4), split: false }
@@ -245,7 +265,7 @@ function deriveCangjie(node: IdsPart): CjNode | null {
     const framed = wrapFrame('cj5', node, b.code)
     if (framed) return {code: ends(framed,5), split: false, tail: framed.at(-1)}
     const rawHead = typeof node.parts[0] === 'string' ? node.parts[0] : ''
-    const head = T.cjHead?.[rawHead] ?? ends(a.code, 2)
+    const head = (tunedAt('cj5', node.op + 0, rawHead) ? undefined : T.cjHead?.[rawHead]) ?? ends(a.code, 2)
     let body: string
     if (b.split && b.sub) {
       const [b1, b2] = b.sub
@@ -258,7 +278,7 @@ function deriveCangjie(node: IdsPart): CjNode | null {
       body = b.code.length <= 3 ? b.code : b.code[0] + b.code[1] + b.code[b.code.length - 1]
     }
     const rawBody = typeof node.parts[1] === 'string' ? node.parts[1] : ''
-    body = T.cjBody?.[rawBody] ?? body
+    body = (tunedAt('cj5', node.op + 1, rawBody) ? undefined : T.cjBody?.[rawBody]) ?? body
     const tail = ['⿴', '⿵', '⿷'].includes(node.op) && ['囗', '冂', '匚'].includes(normLeaf(rawHead)) ? a.code.at(-1) : b.tail
     return { code: head + body, split: true, tail, sub: [a, b] }
   }
@@ -278,6 +298,11 @@ type WbNode = { roots: string; lastStroke: string; atomicStrokes?: string }
 function wbRootsOf(node: IdsPart, suffix = false, pos = ''): WbNode | null {
   if (typeof node === 'string') {
     const c = normLeaf(node)
+    const tuned = tunedAt('wb86', pos, node) ?? tunedAny('wb86', node)
+    if (tuned) {
+      const [roots, stroke] = tuned.split('/')
+      return { roots, lastStroke: stroke }
+    }
     const roots = T.wbPos?.[pos + node] ?? T.wbPos?.[pos + c] ?? (suffix ? T.wbRight?.[node] ?? T.wbRight?.[c] : undefined) ?? T.wb[node] ?? T.wb[c]
     if (!roots) return null
     const st = T.st[node] ?? T.st[c] ?? deriveStrokeLetters(expandMissing(node, c => !!T.st[c]))
@@ -334,17 +359,17 @@ function deriveWubi(node: IdsPart): string | null {
 
 // Ashide v5 has two/three-key budgets, including the reversed budgets of lower
 // enclosures. Rules: Nakayama, https://ashide.otodo.net/setumei/bunkai.html (2021).
-function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any'): string | null {
+function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any', at = ''): string | null {
   if (typeof node === 'string') {
     const c = normLeaf(node)
-    const positional = pos === 'L' ? T.asL[node] ?? T.asL[c] : pos === 'R' ? T.asR[node] ?? T.asR[c] : undefined
-    const base = positional ?? T.as[node] ?? T.as[c]
+    const positional = tunedAt('ashide', at, node) ?? (pos === 'L' ? T.asL[node] ?? T.asL[c] : pos === 'R' ? T.asR[node] ?? T.asR[c] : undefined)
+    const base = positional ?? tunedAny('ashide', node) ?? T.as[node] ?? T.as[c]
     return base ? ends(base, budget) : null
   }
   if (!isNode(node)) return null
   const frame = T.frames?.ashide?.[frameKey(node)]
   if (frame) {
-    const inner = deriveAshide(node.parts[1])
+    const inner = deriveAshide(node.parts[1], 5, 'any', node.op + 1)
     return inner ? ends(frame.open + ends(inner,frame.take) + frame.close,budget) : null
   }
   let parts = node.parts
@@ -353,26 +378,29 @@ function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any')
   if (lower) parts = [...parts].reverse()
   // Three-part IDS split after the first part, preserving the body boundary.
   const a = parts[0]
-  const b: IdsPart = parts.length === 3 ? { ...node, op: node.op === '⿲' ? '⿰' : '⿱', parts: parts.slice(1) } : parts[1]
+  const slots = (node as { slots?: string[] }).slots ?? parts.map((_, i) => node.op + (lower ? parts.length - 1 - i : i))
+  const b: IdsPart = parts.length === 3 ? { ...node, op: node.op === '⿲' ? '⿰' : '⿱', parts: parts.slice(1), slots: slots.slice(1) } as IdsPart : parts[1]
   if (!a || !b) return null
+  // Positions name the slot in the source IDS, before reversal or three-part splitting.
+  const [atA, atB] = slots
   if (budget === 2) {
-    const first = deriveAshide(a, 5, 'L'), last = deriveAshide(b, 5, 'R')
+    const first = deriveAshide(a, 5, 'L', atA), last = deriveAshide(b, 5, 'R', atB)
     return first && last ? first[0] + last.at(-1) : null
   }
   if (budget === 3) {
-    const head = deriveAshide(a, 2, 'L')
-    const body = deriveAshide(b, 2, 'R')
+    const head = deriveAshide(a, 2, 'L', atA)
+    const body = deriveAshide(b, 2, 'R', atB)
     return head && body ? head + (head.length === 1 ? body : body.at(-1)) : null
   }
-  const head = deriveAshide(a, lower ? 3 : 2, lower ? 'R' : 'L')
-  const body = deriveAshide(b, lower ? 2 : 3, lower ? 'L' : 'R')
+  const head = deriveAshide(a, lower ? 3 : 2, lower ? 'R' : 'L', atA)
+  const body = deriveAshide(b, lower ? 2 : 3, lower ? 'L' : 'R', atB)
   return head && body ? head + body : null
 }
 
 function deriveStrokeLetters(node: IdsPart, pos = ''): string | null {
   if (typeof node === 'string') {
     const c = normLeaf(node)
-    return T.stPos?.[pos + node] ?? T.stPos?.[pos + c] ?? T.st[node] ?? T.st[c] ?? null
+    return tunedAt('stroke', pos, node) ?? T.stPos?.[pos + node] ?? T.stPos?.[pos + c] ?? tunedAny('stroke', node) ?? T.st[node] ?? T.st[c] ?? null
   }
   if (!isNode(node)) return null
   const ps = node.parts.map((p, i) => deriveStrokeLetters(p, node.op + i))
@@ -387,8 +415,6 @@ function deriveStrokeLetters(node: IdsPart, pos = ''): string | null {
   if (node.op === '⿴' && firstRaw === '囗') return parts[0].slice(0, -1) + parts[1] + parts[0].slice(-1)
   if (node.op === '⿷' && '匚匸'.includes(firstRaw) && firstRaw) return parts[0][0] + parts[1] + parts[0].slice(1)
   if (node.op === '⿶' && firstRaw === '凵') return parts[1] + parts[0]
-  // Overlap can share strokes; concatenation invents extra strokes.
-  if (node.op === '⿻') return null
   return parts.join('')
 }
 
@@ -407,25 +433,26 @@ function deriveStrokeDigits(node: IdsPart): string | null {
 // Array30 and Dayi4 retain the first three roots and the final root. Keeping
 // four keys at intermediate nodes preserves exactly the information this needs.
 function deriveRootCode(node: IdsPart, method: 'array' | 'dayi', pos = ''): string | null {
-  if (typeof node === 'string') return T.rootPos?.[method+pos+node] ?? T[method]?.[node] ?? T[method]?.[normLeaf(node)] ?? null
-  if (!isNode(node) || node.op === '⿻') return null
+  const id = method === 'array' ? 'array30' : 'dayi4'
+  if (typeof node === 'string') return tunedAt(id, pos, node) ?? T.rootPos?.[method+pos+node] ?? tunedAny(id, node) ?? T[method]?.[node] ?? T[method]?.[normLeaf(node)] ?? null
+  if (!isNode(node)) return null
   const parts = node.parts.map((p,i) => deriveRootCode(p, method, node.op+i))
   if (parts.some(p => !p)) return null
   const raw = typeof node.parts[0] === 'string' ? normLeaf(node.parts[0]) : ''
-  const framed = wrapFrame(method === 'array' ? 'array30' : 'dayi4',node,parts[1]!)
+  const framed = wrapFrame(id,node,parts[1]!)
   if (framed) return ends(framed,4)
   if ((node.op === '⿺' && delayed(raw)) || (node.op === '⿶' && raw === '凵')) parts.reverse()
   return ends(parts.join(''), 4)
 }
 
 // Zhengma orders enclosures outside first, independently of stroke order.
-function zhengmaRoots(node: IdsPart): string[] | null {
+function zhengmaRoots(node: IdsPart, pos = ''): string[] | null {
   if (typeof node === 'string') {
-    const roots = T.zm?.[node] ?? T.zm?.[normLeaf(node)]
+    const roots = tunedAt('zm', pos, node) ?? tunedAny('zm', node) ?? T.zm?.[node] ?? T.zm?.[normLeaf(node)]
     return roots ? roots.split(' ') : null
   }
-  if (!isNode(node) || node.op === '⿻') return null
-  const parts = node.parts.map(zhengmaRoots)
+  if (!isNode(node)) return null
+  const parts = node.parts.map((p, i) => zhengmaRoots(p, node.op + i))
   if (parts.some(p => !p)) return null
   const rule = T.frames?.zm?.[frameKey(node)]
   return compactZhengmaRoots(rule ? [...rule.open.split(' '), ...parts[1]!, ...rule.close.split(' ')].filter(Boolean) : (parts as string[][]).flat())
@@ -445,25 +472,33 @@ function deriveShapeCodes(ids: string): DerivedShapeCode[] {
     return isNode(node) && '⿰⿱⿲⿳⿴⿵⿶⿷⿸⿹⿺⿻'.includes(node.op) && node.parts.every(p => supported(p, depth + 1))
   }
   if (!supported(parsed.tree)) return []
-  const out: DerivedShapeCode[] = []
-  const cj = deriveCangjie(prepare(parsed.tree,'cj5'))?.code
-  if (cj) out.push({ method: 'cj5', code: cj })
-  const wb = deriveWubi(prepare(parsed.tree,'wb86'))
-  if (wb) out.push({ method: 'wb86', code: wb })
-  const fc = deriveFourCorner(prepare(parsed.tree,'4c'))
-  if (fc) out.push({ method: '4c', code: fc })
-  const as = deriveAshide(prepare(parsed.tree,'ashide'))
-  if (as) out.push({ method: 'ashide', code: as })
-  const st = deriveStrokeDigits(prepare(parsed.tree,'stroke'))
-  if (st) out.push({ method: 'stroke', code: st })
-  for (const [method, table] of [['array30', 'array'], ['dayi4', 'dayi']] as const) {
-    const code = deriveRootCode(prepare(parsed.tree,method), table)
-    if (code) out.push({method, code})
+  return SHAPE_METHODS.flatMap(method => {
+    const engine = method === 'stroke' && impliesMainland(parsed.tree) ? engineFor('mainland') : self
+    const code = engine.encode(method, engine.prepare(parsed.tree, method))
+    return code ? [{ method, code }] : []
+  })
+}
+
+const mainlandCues = new Set(T.mainland?.cues)
+const impliesMainland = (node: IdsPart): boolean => typeof node === 'string'
+  ? mainlandCues.has(node)
+  : isNode(node) && node.parts.some(impliesMainland)
+type StrokeEngine = Pick<typeof self, 'encode' | 'prepare'>
+let otherEngine: StrokeEngine | undefined
+const engineFor = (wanted: StrokeStandard): StrokeEngine => wanted === standard ? self : otherEngine ??= createDeriver(T, wanted)
+
+/** Complete code for an already prepared tree. */
+function encode(method: ShapeMethod, node: IdsPart): string | null {
+  switch (method) {
+    case 'cj5': return deriveCangjie(node)?.code ?? null
+    case 'wb86': return deriveWubi(node)
+    case '4c': return deriveFourCorner(node)
+    case 'ashide': return deriveAshide(node)
+    case 'stroke': return deriveStrokeDigits(node)
+    case 'zm': { const roots = zhengmaRoots(node); return roots && encodeZhengma(roots) }
+    case 'array30': return deriveRootCode(node, 'array')
+    case 'dayi4': return deriveRootCode(node, 'dayi')
   }
-  const zmRoots = zhengmaRoots(prepare(parsed.tree,'zm'))
-  const zm = zmRoots && encodeZhengma(zmRoots)
-  if (zm) out.push({method: 'zm', code: zm})
-  return out
 }
 
 /** Bounded, distinct IME hypotheses; the primary prediction is always first. */
@@ -482,11 +517,12 @@ function deriveShapeCodeCandidates(ids: string, maxPerMethod = 3): Record<ShapeM
   // 識別碼 uses one of three structure classes for the same final stroke.
   const wb=wbRootsOf(prepare(node,'wb86'))
   if (wb && wb.roots.length>=2 && wb.roots.length<4) for (const key of SHIBIE[wb.lastStroke] ?? []) add('wb86',wb.roots+key)
-  const serialize=(n:IdsPart):string=>typeof n==='string'?n:isNode(n)?n.op+n.parts.map(serialize).join(''):''
   const variants:string[]=[]
   if (node.op==='⿻') {
-    variants.push('⿰'+node.parts.map(serialize).join(''),'⿰'+[...node.parts].reverse().map(serialize).join(''))
+    variants.push('⿰'+node.parts.map(serializeIds).join(''),'⿰'+[...node.parts].reverse().map(serializeIds).join(''))
   }
+  // The other national stroke standard is always a plausible alternative.
+  if (T.mainland) for (const engine of [engineFor('taiwan'), engineFor('mainland')]) add('stroke', engine.encode('stroke', engine.prepare(node, 'stroke')))
   // Region-sensitive forms retain their distinctions in the primary API.
   for (const [a,b] of [['戶','户'],['朩','木'],['⺼','月'],['⻌','辶'],['⻍','辶'],['⺾','艹'],['⺿','艹']]) {
     if (ids.includes(a)) variants.push(ids.replaceAll(a,b))
@@ -513,7 +549,8 @@ function deriveShapeCodeCandidates(ids: string, maxPerMethod = 3): Record<ShapeM
 let alternateRegions: {deriveShapeCodes: (ids:string)=>DerivedShapeCode[]} | undefined
 let alternateFrames: {deriveShapeCodes: (ids:string)=>DerivedShapeCode[]} | undefined
 
-return { deriveShapeCodes, deriveShapeCodeCandidates,
+const self = { encode, prepare }
+return { deriveShapeCodes, deriveShapeCodeCandidates, encode, prepare,
   componentCode: (method: ShapeMethod, node: IdsPart): string | null => {
     const expanded = prepare(node,method)
     if (method === 'cj5') return deriveCangjie(expanded)?.code ?? null
@@ -526,7 +563,7 @@ return { deriveShapeCodes, deriveShapeCodeCandidates,
   }, zhengmaRoots: (node: IdsPart) => zhengmaRoots(prepare(node,'zm')), cangjie: (node: IdsPart) => deriveCangjie(prepare(node,'cj5')), stroke: deriveStrokeLetters, wubiRoots: (node: IdsPart) => wbRootsOf(prepare(node,'wb86')) }
 }
 
-const defaultDeriver = createDeriver(shapeTables as Tables)
+const defaultDeriver = createDeriver(unpackTables(shapeTables as PackedTables))
 export const deriveShapeCodes = defaultDeriver.deriveShapeCodes
 export const deriveShapeCodeCandidates = defaultDeriver.deriveShapeCodeCandidates
 

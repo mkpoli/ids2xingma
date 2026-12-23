@@ -3,13 +3,15 @@
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { isNode, parse, type Part as IdsPart } from 'ids-input'
-import { createDeriver } from '../src/derive'
+import { createDeriver, type Tables } from '../src/derive'
+import { packTables } from '../src/tables'
 import { encodeZhengma, compactZhengmaRoots } from '../src/zhengma'
 import * as sources from './lib/shape-sources'
 import { idsMap, componentSet, trainSet, bump, bestOf } from './lib/shape-sources'
 import { readComponentSources, componentHoldoutAliases } from './lib/component-sources'
 import { compactTables } from './lib/compact-tables'
 import { refineTables } from './lib/refine-tables'
+import { tuneTables } from './lib/tune-tables'
 const outputArg = process.argv.indexOf('--output')
 const OUT = outputArg >= 0 ? resolve(process.argv[outputArg + 1]) : resolve(import.meta.dirname, '../src/data/shape-tables.json')
 export function buildTables(options: {production?: boolean} = {}) {
@@ -557,18 +559,22 @@ for (const ch of components) {
   if (choices.length) alternatives[ch]=choices
 }
 payload.componentAlternatives=alternatives
-refineTables(payload,[...training].map(ch=>({ch,ids:idsMap.get(ch)!})), {
+const examples = [...training].map(ch=>({ch,ids:idsMap.get(ch)!}))
+const labels = {
   cj5:cjMap,wb86:wbMap,'4c':fcMap,ashide:ashideMap,
   stroke:new Map([...strokeMap].map(([ch,code])=>[ch,[code.slice(0,32)]])),
   zm:zmMap,array30:arrayMap,dayi4:dayiMap,
-})
-return compactTables(payload)
+}
+refineTables(payload,examples,labels)
+const tables: Tables = compactTables(payload)
+tuneTables(tables,examples,labels)
+return tables
 }
 
 if (import.meta.main) {
 if (process.argv.includes('--holdout') && process.argv.includes('--production')) throw new Error('Choose holdout or production')
 const payload = buildTables({production: process.argv.includes('--production')})
-const json = JSON.stringify(payload)
+const json = JSON.stringify(packTables(payload))
 if (Buffer.byteLength(json) > 1_600_000) throw new Error(`Shape tables exceed the 1.6 MB budget: ${Buffer.byteLength(json)} bytes`)
 writeFileSync(OUT, json)
 console.log(`Wrote shape-tables.json (${Buffer.byteLength(json)} bytes)`)

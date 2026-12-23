@@ -8,14 +8,16 @@ Strict 20% held-out `ids-input` corpus benchmark: **20,398 test characters**, wi
 
 | Method | Labelled | Top-1 | Missing | Top-3 recall | Candidates/char |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `ashide` | 4,176 | 90.06% | 60 | 90.06% | 1.04 |
-| `dayi4` | 2,578 | 88.94% | 134 | 88.94% | 0.95 |
-| `array30` | 18,497 | 88.86% | 389 | 88.87% | 1.02 |
-| `4c` | 7,026 | 88.60% | 68 | 88.63% | 1.05 |
-| `cj5` | 20,392 | 87.64% | 13 | 87.73% | 1.07 |
-| `wb86` | 20,295 | 84.65% | 89 | 84.88% | 1.46 |
-| `zm` | 16,010 | 82.22% | 351 | 82.22% | 1.01 |
-| `stroke` | 20,384 | 74.51% | 303 | 75.63% | 1.08 |
+| `dayi4` | 2,578 | 96.20% | 12 | 96.20% | 1.06 |
+| `array30` | 18,497 | 94.23% | 2 | 94.25% | 1.05 |
+| `ashide` | 4,176 | 92.82% | 9 | 92.82% | 1.01 |
+| `4c` | 7,026 | 91.93% | 5 | 91.99% | 1.06 |
+| `zm` | 16,010 | 91.04% | 5 | 91.07% | 1.07 |
+| `cj5` | 20,392 | 90.58% | 9 | 90.66% | 1.07 |
+| `wb86` | 20,295 | 90.30% | 3 | 90.61% | 1.51 |
+| `stroke` | 20,384 | 76.34% | 9 | 89.54% | 1.58 |
+
+Stroke labels mix two national standards: the source follows Taiwan forms through Extension C and mainland forms from Extension D onwards. An IDS rarely settles which applies, so the second candidate carries the other standard.
 
 Candidate averages include abstentions as zero; methods with fewer than three plausible alternatives return fewer candidates. The table budget is 1,600,000 uncompressed bytes.
 
@@ -76,6 +78,8 @@ Zhengma preserves boundaries between one-, two-, and three-letter roots, combini
 `deriveShapeCodeCandidates(ids, maxPerMethod = 3)` returns every method with a distinct, ordered array; empty arrays represent abstentions. Index zero equals the primary code from `deriveShapeCodes`, and the limit is clamped to 1–16 (non-finite values use 3). Alternatives cover discriminator structure, overlap ordering, regional forms, and frame/corner rules without changing the single-code API.
 
 Frame rules require at least four training examples, two more exact matches than the baseline, and 75% exact agreement. Regional substitutions require four examples, a three-match gain, and 80% agreement; simplified and traditional roots retain their scheme-specific distinctions. Recursive fallback preserves known positional roots and bounds depth, cycles, and expansion work.
+
+After these rules, each component value is tuned against complete training codes. A replacement, general or specific to one position, is accepted only when it raises exact matches across the training compounds containing that component.
 
 Phrase stems supply candidate root forms; complete training-compound codes refine their boundaries. Wubi learns separate left/top root forms and discriminator strokes; Five-Stroke retains positional stroke sequences and enclosure ordering.
 

@@ -3,7 +3,8 @@ import { deriveShapeCodeCandidates, deriveShapeCodes, resolveShapeCodes, parseSh
 import { createDeriver, type Tables } from './derive'
 import { compactZhengmaRoots, encodeZhengma } from './zhengma'
 import rawTables from './data/shape-tables.json'
-const tables = rawTables as Tables
+import { packTables, unpackTables, type PackedTables } from './tables'
+const tables = { ...unpackTables(rawTables as PackedTables), tuned: {} }
 
 describe('ids2xingma', () => {
   test('derives all eight methods from IDS', () => {
@@ -166,4 +167,16 @@ test('direct and expanded leaves receive one regional substitution', () => {
   const code=(ids:string)=>engine.deriveShapeCodes(ids).find(c=>c.method==='array30')?.code
   expect(code('⿰甲木')).toBe('bv')
   expect(code('⿰丁木')).toBe('bvv')
+})
+
+test('stroke candidates cover both national standards', () => {
+  const { stroke } = deriveShapeCodeCandidates('⿱艹青', 2)
+  expect(stroke).toHaveLength(2)
+  expect(stroke.map(code => code.slice(0, -8)).sort()).toEqual(['122', '2112'])
+})
+
+test('packed tables round-trip', () => {
+  const full = unpackTables(rawTables as PackedTables)
+  expect(packTables(full)).toEqual(rawTables as PackedTables)
+  expect(unpackTables(packTables(full))).toEqual(full)
 })

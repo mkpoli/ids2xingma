@@ -3,7 +3,8 @@
 import { strict as assert } from 'node:assert'
 import { buildTables } from './build-tables'
 import { sourceFiles, heldOutLabels, trainSet, fcMap, cjMap, wbMap, wbFull, ashideMap, strokeMap, zmMap, zmStems, arrayMap, dayiMap } from './lib/shape-sources'
-import tables from '../src/data/shape-tables.json'
+import packed from '../src/data/shape-tables.json'
+import { unpackTables, type PackedTables } from '../src/tables'
 import { componentHoldoutAliases, readComponentSources } from './lib/component-sources'
 
 for (const file of sourceFiles) {
@@ -14,7 +15,8 @@ assert([...sourceFiles].some(f => f.endsWith('ids-corpus.json.gz')), 'Expected i
 // Production is rebuilt against the unmodified sources first. The poisoning
 // assertion always compares independent strict-holdout builds, including aliases
 // introduced by supplemental IDS sources; production labels never enter that path.
-const production = (tables as {trainingMode?:string}).trainingMode === 'production'
+const tables = unpackTables(packed as PackedTables)
+const production = tables.trainingMode === 'production'
 if (production) assert.deepEqual(buildTables({production:true}), tables)
 const reference = production ? buildTables() : tables
 const excluded = componentHoldoutAliases(readComponentSources())

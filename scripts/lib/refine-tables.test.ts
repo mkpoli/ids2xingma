@@ -4,7 +4,8 @@ import { refineTables } from './refine-tables'
 import { createDeriver, type Tables } from '../../src/derive'
 import { SHAPE_METHODS, type ShapeMethod } from '../../src/methods'
 import rawTables from '../../src/data/shape-tables.json'
-const tables = rawTables as Tables
+import { unpackTables, type PackedTables } from '../../src/tables'
+const tables = { ...unpackTables(rawTables as PackedTables), tuned: {} }
 
 test('corner alternatives are scored as complete codes', () => {
   // Synthetic codes exercise joint selection; neither marginal winner is valid.
