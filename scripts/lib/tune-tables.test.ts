@@ -42,6 +42,8 @@ test('a value favoured only by the sampled rows is rejected', () => {
 test('tuned values apply by position in Ashide and through radical forms', () => {
   const t = { ...empty(), as: { 甲: 'ア', 木: 'キ' }, asL: { 甲: 'ア' }, cj: { 儿: 'lu', 木: 'd' }, tuned: { ashide: { '⿰0甲': 'イ' }, cj5: { 儿: 'hu' } } }
   expect(code(t, 'ashide', '⿰甲木')).toBe('イキ')
+  const three = { ...t, tuned: { ashide: { '⿳2甲': 'ウ', '⿱1甲': 'エ' } } }
+  expect(code(three, 'ashide', '⿳木木甲')).toBe('キキウ')
   expect(code(t, 'cj5', '⿰⼉木')).toBe(code(t, 'cj5', '⿰儿木'))
 })
 

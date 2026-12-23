@@ -378,10 +378,11 @@ function deriveAshide(node: IdsPart, budget = 5, pos: 'L' | 'R' | 'any' = 'any',
   if (lower) parts = [...parts].reverse()
   // Three-part IDS split after the first part, preserving the body boundary.
   const a = parts[0]
-  const b: IdsPart = parts.length === 3 ? { ...node, op: node.op === '⿲' ? '⿰' : '⿱', parts: parts.slice(1) } : parts[1]
+  const slots = (node as { slots?: string[] }).slots ?? parts.map((_, i) => node.op + (lower ? parts.length - 1 - i : i))
+  const b: IdsPart = parts.length === 3 ? { ...node, op: node.op === '⿲' ? '⿰' : '⿱', parts: parts.slice(1), slots: slots.slice(1) } as IdsPart : parts[1]
   if (!a || !b) return null
-  // Positions name the slot in the source IDS, before lower enclosures are reversed.
-  const atA = node.op + (lower ? 1 : 0), atB = node.op + (lower ? 0 : 1)
+  // Positions name the slot in the source IDS, before reversal or three-part splitting.
+  const [atA, atB] = slots
   if (budget === 2) {
     const first = deriveAshide(a, 5, 'L', atA), last = deriveAshide(b, 5, 'R', atB)
     return first && last ? first[0] + last.at(-1) : null
