@@ -2,9 +2,14 @@
 // holdout rebuild. Production tables are also checked against a clean rebuild.
 import { strict as assert } from 'node:assert'
 import { buildTables } from './build-tables'
-import { heldOutLabels, trainSet, fcMap, cjMap, wbMap, wbFull, ashideMap, strokeMap, zmMap, zmStems, arrayMap, dayiMap } from './lib/shape-sources'
+import { sourceFiles, heldOutLabels, trainSet, fcMap, cjMap, wbMap, wbFull, ashideMap, strokeMap, zmMap, zmStems, arrayMap, dayiMap } from './lib/shape-sources'
 import tables from '../src/data/shape-tables.json'
 import { componentHoldoutAliases, readComponentSources } from './lib/component-sources'
+
+for (const file of sourceFiles) {
+  assert(!/IDS-UCS-|babelstone/i.test(file), `Disallowed raw IDS source loaded: ${file}`)
+}
+assert([...sourceFiles].some(f => f.endsWith('ids-corpus.json.gz')), 'Expected ids-corpus.json.gz as the IDS source')
 
 // Production is rebuilt against the unmodified sources first. The poisoning
 // assertion always compares independent strict-holdout builds, including aliases
