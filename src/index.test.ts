@@ -184,3 +184,7 @@ test('packed tables round-trip', () => {
 test('components absent from every encoded character still resolve', () => {
   for (const ids of ['⿰魚粵', '⿺乞怜', '⿱淚水', '⿸疒烙']) expect(deriveShapeCodes(ids).map(c => c.method).sort()).toEqual([...SHAPE_METHODS].sort())
 })
+
+test('listed rare components resolve', () => {
+  for (const ids of ['⿰公𫮈', '⿱𥹱酒', '⿱䘏虫', '⿰扌𠩂']) expect(deriveShapeCodes(ids).length).toBeGreaterThan(0)
+})
