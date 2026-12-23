@@ -6,9 +6,18 @@ import { encodeZhengma, compactZhengmaRoots } from './zhengma'
 import { SHAPE_METHOD_INFO, SHAPE_METHODS, type ShapeMethod, type DerivedShapeCode } from './methods'
 
 const composeKeepingShapes = (text: string) => compatibilitySequences(text).normalize('NFC')
+const STROKE_EQUIVALENT: Record<string, string> = {
+  '㇀': '一', '㇐': '一', '㇑': '丨', '㇒': '丿', '㇓': '丿', '㇔': '丶', '㇏': '丶',
+  '㇚': '亅', '㇟': '乚', '㇖': '乛',
+  '㇁': '乙', '㇂': '乙', '㇃': '乙', '㇄': '乙', '㇅': '乙', '㇆': '乙', '㇇': '乙',
+  '㇈': '乙', '㇉': '乙', '㇊': '乙', '㇋': '乙', '㇌': '乙', '㇍': '乙', '㇎': '乙',
+  '㇕': '乙', '㇗': '乙', '㇘': '乙', '㇙': '乙', '㇛': '乙', '㇜': '乙', '㇝': '乙',
+  '㇞': '乙', '㇠': '乙', '㇡': '乙', '㇢': '乙', '㇣': '乙',
+}
 const radicalEquivalent = (char: string) => {
   const cp = char.codePointAt(0) ?? 0
-  return cp >= 0x2F00 && cp <= 0x2FD5 ? char.normalize('NFKC') : char
+  if (cp >= 0x2F00 && cp <= 0x2FD5) return char.normalize('NFKC')
+  return STROKE_EQUIVALENT[char] ?? char
 }
 
 export type FrameRule = { open: string; close: string; take: number }

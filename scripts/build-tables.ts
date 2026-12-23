@@ -197,7 +197,8 @@ for (const ch of training) {
   if (stroke && sa && stroke.startsWith(sa) && stroke.length > sa.length) bump(stVotes, p.tree.op + '1' + b, stroke.slice(sa.length))
 }
 const cjHead = bestOf(cjHeadVotes,3,0.7), cjBody = bestOf(cjBodyVotes,3,0.7)
-const stPos = bestOf(stVotes,3,0.8)
+const stPos = bestOf(stVotes,3,0.6)
+for (const [key, code] of bestOf(stVotes, 5, 0.5)) if (!stPos.has(key)) stPos.set(key, code)
 
 // Recover full stroke sequences from independent training compounds. Each vote
 // strips all known neighbours; no target character or whole IDS becomes a key.
@@ -232,7 +233,7 @@ for (let pass = 0; pass < 4; pass++) {
       bump(general, leaves[i].ch, candidate)
     }
   }
-  for (const [key,code] of bestOf(contextual, 2, 0.7)) stPos.set(key,code)
+  for (const [key,code] of bestOf(contextual, 2, 0.6)) stPos.set(key,code)
   for (const [ch,code] of bestOf(general, 3, 0.8)) stRecovered.set(ch,code)
 }
 
@@ -475,9 +476,18 @@ for (let pass = 0; pass < 3; pass++) {
     for (const [part,before,after,current] of [[a,'',rb?.roots,ra?.roots],[b,ra?.roots,'',rb?.roots]] as const) {
       if (typeof part !== 'string' || before === undefined || after === undefined || before.length+after.length > 3) continue
       const candidates = new Set<string>()
-      for (let start=0;start<truth.length;start++) for (let n=1;n<=3;n++) {
-        const code = truth.slice(start,start+n)
-        if (code.length === n && encode(before+code+after) === truth) candidates.add(code)
+      // Test stripping a 4th-letter standalone discriminator from 3-root components.
+      if (current && current.length === 4) {
+        const trimmed = current.slice(0, 3)
+        if (encode(before + trimmed + after) === truth) candidates.add(trimmed)
+      }
+      if (current && encode(before + current + after) === truth) candidates.add(current)
+      // Only recover fresh root strings when neighbours leave enough room without truncating `part`.
+      if (before.length + after.length <= 1) {
+        for (let start=0;start<truth.length;start++) for (let n=1;n<=3;n++) {
+          const code = truth.slice(start,start+n)
+          if (code.length === n && encode(before+code+after) === truth) candidates.add(code)
+        }
       }
       if (candidates.has(current ?? '')) bump(votes,part,current!)
       else if (candidates.size === 1) bump(votes,part,[...candidates][0])

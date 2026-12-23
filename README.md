@@ -8,14 +8,14 @@ Strict 20% held-out `ids-input` corpus benchmark: **20,398 test characters**, wi
 
 | Method | Labelled | Top-1 | Missing | Top-3 recall | Candidates/char |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `ashide` | 4,176 | 90.06% | 66 | 90.06% | 1.04 |
-| `array30` | 18,497 | 88.85% | 395 | 88.85% | 1.02 |
-| `dayi4` | 2,578 | 88.79% | 138 | 88.79% | 0.95 |
-| `4c` | 7,026 | 88.60% | 90 | 88.63% | 1.04 |
-| `cj5` | 20,392 | 87.66% | 20 | 87.74% | 1.07 |
-| `wb86` | 20,295 | 83.05% | 150 | 83.25% | 1.45 |
-| `zm` | 16,010 | 82.15% | 410 | 82.16% | 1.01 |
-| `stroke` | 20,384 | 73.84% | 328 | 75.63% | 1.10 |
+| `ashide` | 4,176 | 90.06% | 60 | 90.06% | 1.04 |
+| `dayi4` | 2,578 | 88.94% | 134 | 88.94% | 0.95 |
+| `array30` | 18,497 | 88.86% | 389 | 88.87% | 1.02 |
+| `4c` | 7,026 | 88.60% | 68 | 88.63% | 1.05 |
+| `cj5` | 20,392 | 87.64% | 13 | 87.73% | 1.07 |
+| `wb86` | 20,295 | 84.65% | 89 | 84.88% | 1.46 |
+| `zm` | 16,010 | 82.22% | 351 | 82.22% | 1.01 |
+| `stroke` | 20,384 | 74.51% | 303 | 75.63% | 1.08 |
 
 Candidate averages include abstentions as zero; methods with fewer than three plausible alternatives return fewer candidates. The table budget is 1,600,000 uncompressed bytes.
 

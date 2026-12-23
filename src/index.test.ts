@@ -25,6 +25,14 @@ describe('ids2xingma', () => {
     expect(codes.ashide).toBeTruthy()
   })
 
+  test('normalizes CJK Stroke leaves (U+31C0-U+31EF) to basic strokes', () => {
+    const a = Object.fromEntries(deriveShapeCodes('⿰㇒木').map(c => [c.method, c.code]))
+    const b = Object.fromEntries(deriveShapeCodes('⿰丿木').map(c => [c.method, c.code]))
+    expect(a.zm).toBe(b.zm)
+    expect(a.wb86).toBe(b.wb86)
+    expect(a.stroke).toBe(b.stroke)
+  })
+
   test('derives codes for unencoded compounds', () => {
     const codes = Object.fromEntries(deriveShapeCodes('⿰氵⿰木木').map(c => [c.method, c.code]))
     expect(codes.cj5).toBe('edd')
