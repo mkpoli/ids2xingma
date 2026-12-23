@@ -1,9 +1,19 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { resolve } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { isNode, parse, type Part } from 'ids-input'
 import { parseRime, parseU18, parseZhengma, parseArray30 } from './source-parsers'
 const cacheArgument = process.argv[2]?.startsWith('-') ? undefined : process.argv[2]
 export const CACHE = resolve(process.env.HAN_INPUT_CACHE ?? cacheArgument ??
   [resolve(import.meta.dirname, '../../../han-input/cache'), resolve(import.meta.dirname, '../../../../han-input/cache')].find(existsSync) ?? '')
+export const IDS_DIR = resolve(process.env.SHAPE_IDS_DIR ??
+  [
+    resolve(import.meta.dirname, '../../../ids-input/data'),
+    resolve(import.meta.dirname, '../../../../ids-input/data'),
+    resolve(homedir(), 'projects/Philology/ids-input/data'),
+    resolve(import.meta.dirname, '../../node_modules/ids-input/data'),
+  ].find(d => existsSync(resolve(d, 'ids-corpus.json.gz'))) ?? '')
 
 export const sourceFiles = new Set<string>()
 function mustRead(name: string): Buffer {
@@ -13,21 +23,63 @@ function mustRead(name: string): Buffer {
   return readFileSync(path)
 }
 
-// 1. Load CHISE IDS tables to discover all IDS components and evaluate derivation accuracy.
-const idsFiles = readdirSync(CACHE).filter(f => /^IDS-UCS-.*\.txt$/.test(f)).sort()
-if (!idsFiles.length) throw new Error('No IDS-UCS-*.txt files in the input cache')
+// 1. Load ids-input corpus (ids-corpus.json.gz) as the sole IDS source.
+// Raw CHISE (IDS-UCS-*.txt) and BabelStone (babelstone-ids.tsv.gz) files are never read directly.
+const corpusPath = resolve(IDS_DIR, 'ids-corpus.json.gz')
+if (!existsSync(corpusPath)) throw new Error(`Missing ids-input corpus: ${corpusPath}`)
+sourceFiles.add(corpusPath)
 
 const idsMap = new Map<string, string>()
+const idsAlternatives = new Map<string, string[]>()
 const componentSet = new Set<string>()
-for (const file of idsFiles) {
-  for (const line of mustRead(file).toString('utf8').split(/\r?\n/)) {
-    if (!line || line.startsWith(';')) continue
-    const parts = line.split('\t')
-    if (parts.length < 3) continue
-    const ch = parts[1], seq = parts[2]
-    if (!ch || !seq || seq.includes('&') || seq.includes('？')) continue
-    if ([...ch].length === 1 && seq !== ch && !idsMap.has(ch)) idsMap.set(ch, seq)
-    for (const c of seq.replace(/[\u2FF0-\u2FFF\u31EF&;A-Za-z0-9\-？\[\]()]/g, '')) {
+{
+  const data = JSON.parse(gunzipSync(readFileSync(corpusPath)).toString('utf8'))
+  const cols: string[] = data.descriptions.columns
+  const iSub = cols.indexOf('subject')
+  const iTxt = cols.indexOf('text')
+  const iRes = cols.indexOf('resolved')
+  const iProv = cols.indexOf('prov')
+  const iRole = cols.indexOf('role')
+  const iSt = cols.indexOf('status')
+  const provSrc: string[] = data.provenance.map((p: { source: string }) => p.source)
+
+  const supportedIds = (ch: string, seq: string): boolean => {
+    if (!seq || seq === ch || seq.length > 256 || /[&?？〾↔↷.\[\]()A-Za-z0-9\-]/u.test(seq)) return false
+    const p = parse(seq)
+    const ok = (n: Part): boolean => typeof n === 'string'
+      ? [...n].length === 1 && n !== ch && !/[\uE000-\uF8FF\u{F0000}-\u{10FFFF}]/u.test(n)
+      : isNode(n) && '⿰⿱⿲⿳⿴⿵⿶⿷⿸⿹⿺⿻'.includes(n.op) && n.parts.every(ok)
+    return !p.problem && isNode(p.tree) && ok(p.tree)
+  }
+
+  const ranked = new Map<string, Array<{ seq: string; prio: number }>>()
+  for (const row of data.descriptions.rows) {
+    const subject: string = row[iSub]
+    if (!/^ucs:[0-9A-F]+$/i.test(subject) || row[iSt] !== 'ready') continue
+    const cp = parseInt(subject.slice(4), 16)
+    const isCjk = (cp >= 0x3400 && cp <= 0x4DBF) || (cp >= 0x4E00 && cp <= 0x9FFF)
+      || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0x20000 && cp <= 0x3347F)
+    if (!isCjk) continue
+    const ch = String.fromCodePoint(cp)
+    const rawSeq: string = row[iRes] || row[iTxt]
+    const seq = rawSeq.replace(/\([^)]*\)$/u, '')
+    if (!supportedIds(ch, seq)) continue
+    const srcs: string[] = (row[iProv] as number[]).map(i => provSrc[i] ?? '')
+    const prio = row[iRole] === 'editorial' ? 0
+      : srcs.some(s => s === 'ids-project' || s === 'custom-ids') ? 1
+      : 2
+    let list = ranked.get(ch)
+    if (!list) { list = []; ranked.set(ch, list) }
+    list.push({ seq, prio })
+  }
+
+  for (const ch of [...ranked.keys()].sort((a, b) => a.codePointAt(0)! - b.codePointAt(0)!)) {
+    const entries = ranked.get(ch)!.sort((a, b) => a.prio - b.prio || [...a.seq].length - [...b.seq].length)
+    const unique: string[] = []
+    for (const e of entries) if (!unique.includes(e.seq)) unique.push(e.seq)
+    idsMap.set(ch, unique[0])
+    if (unique.length > 1) idsAlternatives.set(ch, unique.slice(1))
+    for (const c of unique[0].replace(/[\u2FF0-\u2FFF\u31EF]/g, '')) {
       if ([...c].length === 1) componentSet.add(c)
     }
   }
@@ -128,4 +180,4 @@ const strokeMap = new Map<string, string>()
 }
 
 
-export { idsMap, componentSet, trainSet, testSet, heldOutLabels, fcMap, cjMap, wbMap, wbFull, ashideMap, strokeMap, bump, bestOf }
+export { idsMap, idsAlternatives, componentSet, trainSet, testSet, heldOutLabels, fcMap, cjMap, wbMap, wbFull, ashideMap, strokeMap, bump, bestOf }

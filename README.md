@@ -4,20 +4,20 @@ Derive Chinese character shape codes (形碼) from Ideographic Description Seque
 
 ## Accuracy
 
-Strict 20% held-out CHISE IDS benchmark: **19,634 test characters**, with the original 78,452-character training split. Training excludes 83 same-CHISE-IDS aliases and 241 additional aliases found in supplemental descriptions. Every labelled test character counts, including missing predictions; exact matches accept any source alternative, and stroke sequences use the API’s 32-digit limit.
+Strict 20% held-out `ids-input` corpus benchmark: **20,398 test characters**, with **81,387 training characters** from `ids-corpus.json.gz`. Training excludes 203 same-IDS aliases and 351 additional aliases across alternative corpus descriptions. Every labelled test character counts, including missing predictions; exact matches accept any source alternative, and stroke sequences use the API’s 32-digit limit.
 
 | Method | Labelled | Top-1 | Missing | Top-3 recall | Candidates/char |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `array30` | 17,704 | 92.22% | 209 | 92.22% | 1.01 |
-| `cj5` | 19,614 | 89.80% | 147 | 89.88% | 1.06 |
-| `dayi4` | 2,487 | 92.68% | 86 | 92.68% | 0.97 |
-| `ashide` | 4,022 | 91.25% | 28 | 91.25% | 1.05 |
-| `wb86` | 19,478 | 87.45% | 106 | 87.79% | 1.49 |
-| `4c` | 6,835 | 90.36% | 64 | 90.46% | 1.05 |
-| `zm` | 15,312 | 86.93% | 173 | 86.93% | 0.99 |
-| `stroke` | 19,564 | 76.20% | 217 | 77.56% | 1.08 |
+| `ashide` | 4,176 | 90.06% | 66 | 90.06% | 1.04 |
+| `array30` | 18,497 | 88.85% | 395 | 88.85% | 1.02 |
+| `dayi4` | 2,578 | 88.79% | 138 | 88.79% | 0.95 |
+| `4c` | 7,026 | 88.60% | 90 | 88.63% | 1.04 |
+| `cj5` | 20,392 | 87.66% | 20 | 87.74% | 1.07 |
+| `wb86` | 20,295 | 83.05% | 150 | 83.25% | 1.45 |
+| `zm` | 16,010 | 82.15% | 410 | 82.16% | 1.01 |
+| `stroke` | 20,384 | 73.84% | 328 | 75.63% | 1.10 |
 
-[Before/after results](reports/failure-clusters.md) and [source checksums](reports/clusters-after.json) record the 2026-12-23 evaluation. Candidate averages include abstentions as zero; methods with fewer than three plausible alternatives return fewer candidates. The table budget is 1,600,000 uncompressed bytes.
+Candidate averages include abstentions as zero; methods with fewer than three plausible alternatives return fewer candidates. The table budget is 1,600,000 uncompressed bytes.
 
 ## Usage
 
@@ -46,7 +46,7 @@ Queries accept method prefixes such as `zm:VCQ`, `ar:cru`, `dy:xfj`, and `stroke
 
 ## Rebuilding and verification
 
-The builder reads cached dictionaries from `HAN_INPUT_CACHE` (default: the sibling `han-input/cache` directory), plus the U18 files from `SHAPE_U18_DIR` (default: `/mnt/l/Downloads`). Optional `babelstone-ids.tsv.gz` and `ids-corpus.json.gz` files come from `SHAPE_IDS_DIR` (default: the sibling `ids-input/data` directory under the user’s projects root); they supply bounded leaf decompositions without changing the CHISE split. Missing supplemental files disable that fallback and are reflected in the source checksums.
+The builder reads cached dictionaries from `HAN_INPUT_CACHE` (default: the sibling `han-input/cache` directory), plus the U18 files from `SHAPE_U18_DIR` (default: `/mnt/l/Downloads`). IDS decompositions come solely from `ids-input`’s compiled `ids-corpus.json.gz` in `SHAPE_IDS_DIR` (default: the sibling `ids-input/data` directory, falling back to `node_modules/ids-input/data`); raw CHISE and BabelStone files are never read directly.
 
 ```sh
 bun scripts/build-tables.ts --holdout
@@ -85,8 +85,7 @@ The cached files' SHA-256 checksums are recorded in the benchmark report; upstre
 
 | Data or rule | Attribution and source |
 | --- | --- |
-| Supplemental IDS | Andrew West, [BabelStone IDS](https://www.babelstone.co.uk/CJK/IDS.TXT), 2025-06-27; cached shared corpus compiled 2026-11-04, retaining source provenance; unresolved/private-use descriptions are excluded |
-| IDS decompositions | CHISE project, [IDS dataset](https://gitlab.chise.org/CHISE/ids), cached snapshot accessed 2026-12-23 |
+| IDS corpus | `ids-input` compiled corpus (`data/ids-corpus.json.gz`), retaining source provenance; unresolved/private-use descriptions are excluded |
 | Cangjie 5 | Rime contributors, [rime-cangjie](https://github.com/rime/rime-cangjie), cached base and extended dictionaries |
 | Wubi 86 | Rime contributors, [rime-wubi](https://github.com/rime/rime-wubi), cached Wubi86 dictionary |
 | Four-Corner | Chinese Open Desktop contributors, [4corner.cin](https://github.com/chinese-opendesktop/cin-tables/blob/master/4corner.cin), cached snapshot |

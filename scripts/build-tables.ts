@@ -17,7 +17,7 @@ const training = options.production ? new Set(idsMap.keys()) : trainSet
 const extraIds = readComponentSources()
 const excluded = options.production ? new Set<string>() : componentHoldoutAliases(extraIds)
 const components = new Set(componentSet)
-// Include only descendants of actual CHISE components, never new benchmark targets.
+// Include only descendants of corpus components, never new benchmark targets.
 for (let pass=0;pass<4;pass++) {
   for (const ch of [...components]) for (const seq of (extraIds.get(ch) ?? []).slice(0,3)) {
     for (const c of seq) if (!'⿰⿱⿲⿳⿴⿵⿶⿷⿸⿹⿺⿻'.includes(c)) components.add(c)
@@ -539,7 +539,7 @@ for (let pass = 0; pass < 3; pass++) {
   Object.assign(payload.cjHead,mapToObj(bestOf(heads,2,0.7)))
   Object.assign(payload.cjBody,mapToObj(bestOf(bodies,2,0.7)))
 }
-// Supplement missing references without replacing CHISE or altering its split.
+// Supplement missing references with alternative corpus decompositions without altering the split.
 const alternatives: Record<string,string[]> = {}
 for (const ch of components) {
   if ([payload.fc,payload.cj,payload.wb,payload.as,payload.st,payload.zm!,payload.array!,payload.dayi!].every(m=>m[ch])) continue
