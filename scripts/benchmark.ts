@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 import { idsMap, testSet, trainSet, heldOutLabels, sourceFiles, fcMap, cjMap, wbMap, ashideMap, strokeMap, zmMap, arrayMap, dayiMap } from './lib/shape-sources'
 import { readComponentSources, componentHoldoutAliases } from './lib/component-sources'
+import { unpackTables } from '../src/tables'
 import { SHAPE_METHODS, type ShapeMethod } from '../src/methods'
 
 const args = process.argv.slice(2)
@@ -22,7 +23,7 @@ try {
     writeFileSync(resolve(temporary,'tables.json'),fromGit('src/data/shape-tables.json'))
     writeFileSync(modulePath, fromGit('src/derive.ts')
       .replace("'./data/shape-tables.json'", "'./tables.json'")
-      .replace("'./methods'", "'../../src/methods'").replace("'./zhengma'", "'../../src/zhengma'"))
+      .replace("'./methods'", "'../../src/methods'").replace("'./zhengma'", "'../../src/zhengma'").replace("'./tables'", "'../../src/tables'"))
     const originalBuilder = fromGit('scripts/build-tables.ts')
       .replaceAll("'./lib/", "'../lib/").replaceAll("'../src/", "'../../src/")
       .replace("'../../src/derive'", "'./derive'")
@@ -34,7 +35,7 @@ try {
   const tablePath = option('--tables') ?? (temporary ? resolve(temporary,'tables.json') : resolve(import.meta.dirname,'../src/data/shape-tables.json'))
   const tables = JSON.parse(readFileSync(tablePath,'utf8'))
   if (tables.trainingMode === 'production') throw new Error('Benchmark requires holdout tables; rebuild with --holdout or pass --tables')
-  const engine = option('--tables') ? imported.createDeriver(tables) : imported
+  const engine = option('--tables') ? imported.createDeriver(unpackTables(tables)) : imported
   const deriveShapeCodes = engine.deriveShapeCodes
   const k = Number(option('--top-k') ?? 3)
   if (!Number.isInteger(k) || k < 1 || k > 16) throw new Error('--top-k must be an integer from 1 to 16')
