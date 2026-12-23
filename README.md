@@ -1,8 +1,69 @@
 # ids2xingma
 
-Derive Chinese character shape codes (形碼) from Ideographic Description Sequences (IDS) across eight input methods. Predictions are inferred from component shapes and structure; manual overrides can supply attested codes.
+Derive Chinese character shape codes (形碼) from Ideographic Description Sequences (IDS). Give it `⿰氵青` and it returns the codes for 清 in eight input methods. It also works for characters that have no Unicode code point.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/composition-dark.png">
+  <img src="docs/images/composition-light.png" width="920" alt="The character 清 described as ⿰氵青, with its code in each of eight input methods. Shading marks the keys contributed by 氵.">
+</picture>
+
+The shaded keys come from 氵 and the blue keys from 青. The grey Wubi key identifies the final stroke and layout.
+
+## Methods
+
+| Method | ID | Query prefixes | Keys | Longest code | `⿰氵青` |
+| --- | --- | --- | --- | ---: | --- |
+| Cangjie 5 (倉頡五代) | `cj5` | `cj:` `cangjie:` `倉頡:` | a–z | 5 | `eqmb` |
+| Wubi 86 (五笔86) | `wb86` | `wb:` `wubi:` `五笔:` | a–y | 4 | `igeg` |
+| Zhengma (郑码) | `zm` | `zm:` `zhengma:` `郑码:` | a–z | 4 | `vcq` |
+| Array 30 (行列30) | `array30` | `ar:` `array:` `行列:` | a–z ; , . / | 4 | `cru` |
+| Dayi 4 (大易四碼) | `dayi4` | `dy:` `dayi:` `大易:` | a–z 0–9 ; , . / | 4 | `xfj` |
+| Four-Corner (四角號碼) | `4c` | `4c:` `fc:` `四角:` | 0–9 | 4 | `3512` |
+| Ashide v5 (葦手) | `ashide` | `as:` `ashide:` `葦手:` | ア–ン | 5 | `シキヘタ` |
+| Five-Stroke (五筆畫) | `stroke` | `st:` `stroke:` `筆畫:` | 1–5 or h s p n z | 32 | `44411213511` |
+
+Derived codes are predictions. Where an attested code is known, pass it as an override.
+
+## Usage
+
+```sh
+bun add github:mkpoli/ids2xingma
+```
+
+```ts
+import { deriveShapeCodes, deriveShapeCodeCandidates, parseShapeQuery, resolveShapeCodes } from 'ids2xingma'
+
+deriveShapeCodes('⿰氵青')
+// [{ method: 'cj5', code: 'eqmb' }, { method: 'wb86', code: 'igeg' }, …]
+
+deriveShapeCodeCandidates('⿰木木', 3).wb86
+// ['ssy', 'ssu', 'ssi']
+
+parseShapeQuery('zm:VCQ')
+// { method: 'zm', code: 'vcq' }
+
+// An override replaces the derived code for its method.
+resolveShapeCodes(['⿰氵青'], [{ method: 'ashide', code: 'シキヘタ' }])
+```
+
+`ids2xingma/methods` exports the method list and query parsing without the code tables, for use in browsers.
+
+From a checkout:
+
+```sh
+bun install
+bun run cli "⿰氵青"
+bun run cli "⿺辶首" --json
+```
+
+The input must be a complete IDS. A single character such as `木` returns no codes, as do `⿼`, `⿽`, `⿾` and `⿿`.
 
 ## Accuracy
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/accuracy-dark.png">
+  <img src="docs/images/accuracy-light.png" width="920" alt="Held-out accuracy by method. Seven methods score between 90.3% and 96.2%; Five-Stroke scores 76.3%, or 89.5% within the first three candidates.">
+</picture>
 
 Strict 20% held-out `ids-input` corpus benchmark: **20,398 test characters**, with **81,387 training characters** from `ids-corpus.json.gz`. Training excludes 203 same-IDS aliases and 351 additional aliases across alternative corpus descriptions. Every labelled test character counts, including missing predictions; exact matches accept any source alternative, and stroke sequences use the API’s 32-digit limit.
 
@@ -21,31 +82,6 @@ Stroke labels mix two national standards: the source follows Taiwan forms throug
 
 Candidate averages include abstentions as zero; methods with fewer than three plausible alternatives return fewer candidates. The table budget is 1,600,000 uncompressed bytes.
 
-## Usage
-
-```sh
-bun install
-bun run cli "⿰氵青" --json
-bun run cli "⿺辶首"
-bun test
-bun run check
-```
-
-```ts
-import { deriveShapeCodes, deriveShapeCodeCandidates, resolveShapeCodes } from 'ids2xingma'
-
-deriveShapeCodes('⿰木木')
-// cj5:dd, wb86:ssy, 4c:4499, ashide:ホホ,
-// stroke:12341234, zm:ffvv, array30:vv, dayi4:ii
-
-deriveShapeCodeCandidates('⿰木木', 3).wb86
-// ['ssy', 'ssu', 'ssi']
-
-resolveShapeCodes(['⿰氵青'], [{ method: 'ashide', code: 'シキヘタ' }])
-```
-
-Queries accept method prefixes such as `zm:VCQ`, `ar:cru`, `dy:xfj`, and `stroke:hspnz`. Complete supported IDS are accepted; bare components return whichever methods have a component code. Wubi requires a structured IDS.
-
 ## Rebuilding and verification
 
 The builder reads cached dictionaries from `HAN_INPUT_CACHE` (default: the sibling `han-input/cache` directory), plus the U18 files from `SHAPE_U18_DIR` (default: `/mnt/l/Downloads`). IDS decompositions come solely from `ids-input`’s compiled `ids-corpus.json.gz` in `SHAPE_IDS_DIR` (default: the sibling `ids-input/data` directory, falling back to `node_modules/ids-input/data`); raw CHISE and BabelStone files are never read directly.
@@ -60,9 +96,10 @@ bun scripts/build-tables.ts --production
 bun test
 bun run check
 bun scripts/check-isolation.ts
+CHROME=<chrome> bun scripts/render-figures.ts
 ```
 
-The default build is `--holdout`; `--production` uses all available training labels. Benchmarking rejects production tables; use `bun scripts/build-tables.ts --holdout --output /tmp/shape-holdout.json` followed by `bun scripts/benchmark.ts --tables /tmp/shape-holdout.json` to evaluate while retaining the production artifact. The isolation check verifies a clean production rebuild when applicable, then requires identical strict-holdout tables after poisoning every excluded label and phrase stem.
+The last command redraws the images above from the deriver and the accuracy table. The default build is `--holdout`; `--production` uses all available training labels. Benchmarking rejects production tables; use `bun scripts/build-tables.ts --holdout --output /tmp/shape-holdout.json` followed by `bun scripts/benchmark.ts --tables /tmp/shape-holdout.json` to evaluate while retaining the production artifact. The isolation check verifies a clean production rebuild when applicable, then requires identical strict-holdout tables after poisoning every excluded label and phrase stem.
 
 For development, `SHAPE_VALIDATION=1` selects a separate 20% validation subset from the primary training pool while continuing to exclude the primary test set:
 
